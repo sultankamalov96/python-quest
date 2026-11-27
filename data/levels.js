@@ -494,5 +494,27 @@ const LEVELS = {
       hint: 'Перетаскивание: наведи указатель на файл, зажми левую кнопку, веди мышь к папке и отпусти. Подсказка — расширение файла: .docx и .txt — документы, .jpg и .png — картинки, .mp3 и .wav — музыка, .tmp — мусор.' },
     { title: '🖱 Морское дно', topic: 'mouse', kind: 'scroll', maxErr: 1, time: 60,
       hint: 'Наведи указатель на море и крути **колёсико мыши**: вниз — глубже, вверх — к поверхности. Найди обитателей по порядку и щёлкни по каждому.' }
+  ],
+  /* ------------------------------------------------------------------ Горячие клавиши (4 класс)
+     kind: rain — падающие команды (cmds — какие, count — сколько поймать, speed — пикселей в секунду, every — секунд между командами,
+     hints — подсвечивать сочетание), editor — правка текста (set: move | copy), quiz — значения сочетаний.
+     maxErr — ошибок не больше (вторая звезда), time — секунд (третья звезда). */
+  hotkeys: [
+    { title: '⚡ Копировать, вставить, вырезать', topic: 'combo', kind: 'rain', cmds: ['copy', 'paste', 'cut'], hints: true, count: 12, speed: 45, every: 2.2, maxErr: 2, time: 60,
+      hint: 'Сверху падают команды. Успей нажать нужное сочетание, пока команда не упала: держи **Ctrl** и нажми букву. Ctrl + C — копировать, Ctrl + V — вставить, Ctrl + X — вырезать.' },
+    { title: '⚡ Отменить и выделить всё', topic: 'combo', kind: 'rain', cmds: ['undo', 'all', 'copy', 'paste'], hints: true, count: 14, speed: 50, every: 2, maxErr: 2, time: 65,
+      hint: 'Новые команды: **Ctrl + Z** — отменить последнее действие, **Ctrl + A** — выделить всё (A — от английского All, «всё»).' },
+    { title: '⚡ Сохранить и напечатать', topic: 'combo', kind: 'rain', cmds: ['save', 'print', 'undo', 'cut'], hints: true, count: 14, speed: 55, every: 1.9, maxErr: 2, time: 65,
+      hint: '**Ctrl + S** — сохранить (S — Save), **Ctrl + P** — напечатать (P — Print). Сохраняй работу почаще!' },
+    { title: '⚡ Все команды', topic: 'combo', kind: 'rain', cmds: ['copy', 'paste', 'cut', 'undo', 'all', 'save', 'print'], hints: true, count: 16, speed: 60, every: 1.8, maxErr: 3, time: 70,
+      hint: 'Все семь сочетаний вместе. Подсветка на клавиатуре подскажет, если забудешь.' },
+    { title: '⚡ Без подсказок', topic: 'combo', kind: 'rain', cmds: ['copy', 'paste', 'cut', 'undo', 'all', 'save', 'print'], hints: false, count: 16, speed: 65, every: 1.6, maxErr: 3, time: 70,
+      hint: 'Подсказок больше нет — вспомни сочетания сам. Команды падают быстрее!' },
+    { title: '📝 Переставь строки', topic: 'combo', kind: 'editor', set: 'move', maxErr: 1, time: 150,
+      hint: 'Переносить текст удобно так: выдели строку мышью, нажми **Ctrl + X** (вырезать), поставь курсор в нужное место и нажми **Ctrl + V** (вставить). Ошибся — **Ctrl + Z**.' },
+    { title: '📝 Мой документ', topic: 'combo', kind: 'editor', set: 'copy', maxErr: 1, time: 150,
+      hint: 'Копируй и вставляй (Ctrl + C, Ctrl + V), выделяй всё (Ctrl + A), отменяй (Ctrl + Z), сохраняй (Ctrl + S) и печатай (Ctrl + P).' },
+    { title: '🧠 Знаток сочетаний', topic: 'combo', kind: 'quiz', maxErr: 2, time: 90,
+      hint: 'Здесь и сочетания, которые нельзя нажимать в игре: **Alt + F4** закрывает окно, **Alt + Tab** переключает окна, **Alt + Shift** меняет язык. Выбери, что делает каждое сочетание.' }
   ]
 };

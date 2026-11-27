@@ -1478,3 +1478,35 @@ button.kb-creature.found { outline: 3px solid #fff; border-radius: 50%; }
   :root:not([data-theme="light"]) .kb-cell.wall { background: #5a4a3a; }
   :root:not([data-theme="light"]) .kb-arena { background: linear-gradient(#16324a, #0f1a2b); }
 }
+
+/* ==========================================================================
+   Горячие клавиши (js/games/hotkeys.js)
+   ========================================================================== */
+.hk-legend { display: flex; flex-wrap: wrap; gap: 8px; }
+.hk-chip { padding: 4px 10px; border-radius: 999px; background: var(--bg2); font-weight: 700; font-size: 14px; }
+.hk-rain { position: relative; height: 360px; overflow: hidden; border-radius: 16px; border: 2px solid var(--line);
+  background: linear-gradient(transparent calc(100% - 46px), color-mix(in srgb, var(--bad) 18%, transparent) 0), linear-gradient(#e9f2ff, #f8fbff); }
+.hk-drop { position: absolute; top: -50px; width: 22%; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px;
+  border-radius: 12px; background: var(--card); border: 2px solid var(--primary); box-shadow: var(--shadow); font-size: 14px; text-align: center; transition: transform .2s, opacity .2s; }
+.hk-drop-icon { font-size: 26px; }
+.hk-drop.pop { transform: scale(1.4); opacity: 0; }
+.hk-lives { font-size: 22px; letter-spacing: 2px; }
+.hk-editor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.hk-editor label { display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
+.hk-text { font: 20px/1.5 var(--mono); resize: vertical; }
+.hk-done { min-height: 10px; }
+.hk-anim { display: inline-block; padding: 10px 18px; border-radius: 12px; background: var(--ok-bg); font-size: 20px; font-weight: 800; animation: hkpop .5s; }
+.hk-anim.print { animation: hkprint 1.2s; }
+@keyframes hkpop { from { transform: scale(.6); opacity: 0; } }
+@keyframes hkprint { from { transform: translateY(-30px); opacity: 0; } }
+.hk-quiz { display: flex; flex-direction: column; gap: 14px; align-items: center; }
+.hk-answers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 640px; }
+.hk-answer { min-height: 56px; font-size: 17px; white-space: normal; }
+.hk-answer.right { background: var(--ok); color: #fff; border-color: var(--ok); }
+.hk-answer.wrong { background: var(--bad-bg); color: var(--bad); border-color: var(--bad); }
+.hk-textcombo { display: grid; place-items: center; height: 120px; font: 800 34px var(--font); color: #2f3545; }
+:root[data-theme="dark"] .hk-rain { background: linear-gradient(transparent calc(100% - 46px), color-mix(in srgb, var(--bad) 22%, transparent) 0), linear-gradient(#16243a, #101826); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .hk-rain { background: linear-gradient(transparent calc(100% - 46px), color-mix(in srgb, var(--bad) 22%, transparent) 0), linear-gradient(#16243a, #101826); }
+}
+@media (max-width: 680px) { .hk-editor, .hk-answers { grid-template-columns: 1fr; } }

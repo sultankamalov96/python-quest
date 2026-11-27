@@ -178,6 +178,7 @@ const Progress = (function () {
     { id: 'robot', icon: '🤖', test: () => allLevels('robot') },
     { id: 'mouse', icon: '🐭', test: () => allLevels('mouse') },
     { id: 'keyboard', icon: '⌨️', test: () => allLevels('keyboard') },
+    { id: 'hotkeys', icon: '⚡', test: () => allLevels('hotkeys') },
     { id: 'artist', icon: '🎨', test: () => allLevels('turtle') },
     { id: 'lightning', icon: '⚡', test: () => (s.records.truefalse || 0) >= 1000 },
     { id: 'counter', icon: '🧮', test: () => (s.records.count || 0) >= 10 },
