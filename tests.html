@@ -26,27 +26,28 @@
 <div id="total" class="summary"></div>
 <div id="out"></div>
 
-<script src="data/config.js?v=20261113d"></script>
-<script src="js/i18n.js?v=20261113d"></script>
-<script src="data/tasks.js?v=20261113d"></script>
-<script src="data/levels.js?v=20261113d"></script>
-<script src="data/quiz.js?v=20261113d"></script>
-<script src="data/exams.js?v=20261113d"></script>
-<script src="data/exams_dart.js?v=20261113d"></script>
-<script src="js/engine.js?v=20261113d"></script>
-<script src="js/pictures.js?v=20261113d"></script>
-<script src="js/flowchart.js?v=20261113d"></script>
-<script src="js/games/robot.js?v=20261113d"></script>
-<script src="js/games/mouse.js?v=20261113d"></script>
-<script src="js/games/truefalse.js?v=20261113d"></script>
-<script src="js/games/count.js?v=20261113d"></script>
-<script src="js/games/turtle.js?v=20261113d"></script>
-<script src="js/games/tracer.js?v=20261113d"></script>
-<script src="js/games/memory.js?v=20261113d"></script>
-<script src="js/games/quiz.js?v=20261113d"></script>
-<script src="js/games/duel.js?v=20261113d"></script>
-<script src="js/games/minesweeper.js?v=20261113d"></script>
-<script src="js/games/bazaar.js?v=20261113d"></script>
+<script src="data/config.js?v=20261127"></script>
+<script src="js/i18n.js?v=20261127"></script>
+<script src="data/tasks.js?v=20261127"></script>
+<script src="data/levels.js?v=20261127"></script>
+<script src="data/quiz.js?v=20261127"></script>
+<script src="data/exams.js?v=20261127"></script>
+<script src="data/exams_dart.js?v=20261127"></script>
+<script src="js/engine.js?v=20261127"></script>
+<script src="js/pictures.js?v=20261127"></script>
+<script src="js/flowchart.js?v=20261127"></script>
+<script src="js/games/robot.js?v=20261127"></script>
+<script src="js/games/mouse.js?v=20261127"></script>
+<script src="js/games/keyboard.js?v=20261127"></script>
+<script src="js/games/truefalse.js?v=20261127"></script>
+<script src="js/games/count.js?v=20261127"></script>
+<script src="js/games/turtle.js?v=20261127"></script>
+<script src="js/games/tracer.js?v=20261127"></script>
+<script src="js/games/memory.js?v=20261127"></script>
+<script src="js/games/quiz.js?v=20261127"></script>
+<script src="js/games/duel.js?v=20261127"></script>
+<script src="js/games/minesweeper.js?v=20261127"></script>
+<script src="js/games/bazaar.js?v=20261127"></script>
 <script>
 // ------------------------------------------------------------------ тесты интерпретатора
 // out — ожидаемый вывод (точно), err — подстрока ожидаемой ошибки
@@ -284,7 +285,7 @@ function runEngineTests() {
 }
 
 // Проверки задач и уровней: каждая функция получает section(title) и добавляет результаты
-const DATA_CHECKS = [checkTasks, checkRobot, checkMouse, checkTrueFalse, checkCount, checkTurtle, checkTracer, checkMemory, checkQuiz, checkDuel, checkMines, checkBazaar, checkExams];
+const DATA_CHECKS = [checkTasks, checkRobot, checkMouse, checkKeyboard, checkTrueFalse, checkCount, checkTurtle, checkTracer, checkMemory, checkQuiz, checkDuel, checkMines, checkBazaar, checkExams];
 
 function checkTrueFalse(section) {
   const s = section('Истина или Ложь: генератор условий');
@@ -626,6 +627,38 @@ function checkMouse(section) {
     const r = MouseSim.run(L[island], L[2].solution);
     s.items.push({ name: '«Остров»: правая рука не доходит до центра', ok: !r.run1.win });
   }
+}
+
+// Клавиатура и мышь: у каждого уровня есть вид задания, звёзды и подсказка; поле со стрелками проходимо
+function checkKeyboard(section) {
+  const L = LEVELS.keyboard || [];
+  const s = section('Клавиатура и мышь: уровни (' + L.length + ')');
+  L.forEach((lv, i) => {
+    const errs = [];
+    if (!KbGame.KINDS[lv.kind]) errs.push('нет вида задания ' + lv.kind);
+    if (!['keys', 'combo', 'mouse'].includes(lv.topic)) errs.push('тема должна быть keys, combo или mouse');
+    if (!lv.time || (!lv.maxErr && lv.maxErr !== 0 && !lv.moves)) errs.push('нужны time и maxErr (или moves)');
+    if (!lv.hint || !lv.title) errs.push('нужны title и hint');
+    if (lv.kind === 'arrows') {
+      const H = lv.map.length, W = lv.map[0].length;
+      let st = null, fish = [];
+      lv.map.forEach((r, y) => [...r].forEach((c, x) => { if (c === 'C') st = [x, y]; if (c === 'F') fish.push([x, y]); }));
+      const seen = new Set([st + '']), q = [st];
+      while (q.length) {
+        const [x, y] = q.shift();
+        [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H || lv.map[ny][nx] === '#' || seen.has(nx + ',' + ny)) return;
+          seen.add(nx + ',' + ny); q.push([nx, ny]);
+        });
+      }
+      if (!st || fish.some(f => !seen.has(f + ''))) errs.push('не все рыбки достижимы');
+    }
+    s.items.push({ name: (i + 1) + '. ' + lv.title, ok: !errs.length, detail: errs.join('\n') });
+  });
+  // задания на правку текста решаются: в целевом тексте есть то, что требует нужная клавиша
+  KbGame.EDIT_TASKS.forEach((k, i) => s.items.push({ name: 'правка текста ' + (i + 1) + ': «' + k.start.replace('\n', '⏎') + '» → «' + k.target.replace('\n', '⏎') + '»', ok: k.start !== k.target && k.caret <= k.start.length }));
+  s.items.push({ name: 'копирование: все ответы есть в тексте', ok: KbGame.COPY_FIELDS.every(([, a]) => KbGame.COPY_TEXT.includes(a)) });
 }
 
 function checkTasks(section) {

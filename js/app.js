@@ -62,8 +62,8 @@ const Puzzles = {
 
 const Games = {
   list: {},
-  ORDER: ['robot', 'mouse', 'turtle', 'truefalse', 'count', 'tracer', 'memory', 'quiz', 'duel', 'minesweeper', 'bazaar'],
-  ICONS: { robot: '🤖', mouse: '🐭', turtle: '🐢', truefalse: '⚖️', count: '🔢', tracer: '💻', memory: '🃏', quiz: '💰', duel: '⚔️', minesweeper: '💣', bazaar: '🛒' },
+  ORDER: ['robot', 'mouse', 'keyboard', 'turtle', 'truefalse', 'count', 'tracer', 'memory', 'quiz', 'duel', 'minesweeper', 'bazaar'],
+  ICONS: { robot: '🤖', mouse: '🐭', keyboard: '⌨️', turtle: '🐢', truefalse: '⚖️', count: '🔢', tracer: '💻', memory: '🃏', quiz: '💰', duel: '⚔️', minesweeper: '💣', bazaar: '🛒' },
   register(id, def) { this.list[id] = def; },
   get(id) { return this.list[id]; }
 };
@@ -474,7 +474,8 @@ const App = (function () {
   }
 
   function levelUnlocked(id, n) {
-    if (teacher || n === 1) return true;
+    const def = Games.get(id);
+    if (teacher || n === 1 || (def && def.allLevelsOpen)) return true;
     // уровень текущей станции квеста открыт, даже если предыдущие не пройдены
     const qa = Progress.state.quest && Progress.state.quest.active;
     if (qa && qa.kind === 'game' && qa.id === id && qa.level === n) return true;

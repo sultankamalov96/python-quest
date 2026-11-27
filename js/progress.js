@@ -177,6 +177,7 @@ const Progress = (function () {
     { id: 'universal', icon: '🧩', test: () => new Set(solved().map(x => x.type)).size >= 7 },
     { id: 'robot', icon: '🤖', test: () => allLevels('robot') },
     { id: 'mouse', icon: '🐭', test: () => allLevels('mouse') },
+    { id: 'keyboard', icon: '⌨️', test: () => allLevels('keyboard') },
     { id: 'artist', icon: '🎨', test: () => allLevels('turtle') },
     { id: 'lightning', icon: '⚡', test: () => (s.records.truefalse || 0) >= 1000 },
     { id: 'counter', icon: '🧮', test: () => (s.records.count || 0) >= 10 },
