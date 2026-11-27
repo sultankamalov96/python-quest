@@ -15,6 +15,25 @@ const Pictures = (function () {
   // Сочетание клавиш: две клавиши со знаком «+» между ними
   const keycap = (x, text) => '<rect x="' + x + '" y="36" width="62" height="54" rx="9" fill="' + MID + '"/><rect x="' + x + '" y="32" width="62" height="50" rx="9" fill="#fff" stroke="' + DARK + '" stroke-width="2.5"/>' +
     '<text x="' + (x + 31) + '" y="65" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="21" fill="' + DARK + '">' + text + '</text>';
+  // одна широкая клавиша по центру
+  const key1 = (text, w) => {
+    const x = 80 - w / 2;
+    return [text, '<rect x="' + x + '" y="40" width="' + w + '" height="54" rx="10" fill="' + MID + '"/><rect x="' + x + '" y="34" width="' + w + '" height="52" rx="10" fill="#fff" stroke="' + DARK + '" stroke-width="2.5"/>' +
+      '<text x="80" y="68" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="20" fill="' + DARK + '">' + text + '</text>'];
+  };
+  // мышь с подсвеченной частью: left / right / wheel; extra — дополнительный рисунок рядом
+  const mouseAct = (label, part, extra, dx) => {
+    const o = dx || 0;
+    const body = '<rect x="' + (56 + o) + '" y="30" width="48" height="76" rx="24" fill="' + LIGHT + '" stroke="' + DARK + '" stroke-width="3"/>';
+    const left = '<path d="M' + (80 + o) + ' 31.5 L' + (80 + o) + ' 62 L' + (57.5 + o) + ' 62 L' + (57.5 + o) + ' 54 C' + (57.5 + o) + ' 40, ' + (66 + o) + ' 31.5, ' + (80 + o) + ' 31.5Z" fill="' + BLUE + '"/>';
+    const right = '<path d="M' + (80 + o) + ' 31.5 L' + (80 + o) + ' 62 L' + (102.5 + o) + ' 62 L' + (102.5 + o) + ' 54 C' + (102.5 + o) + ' 40, ' + (94 + o) + ' 31.5, ' + (80 + o) + ' 31.5Z" fill="#f59e0b"/>';
+    const lines = '<line x1="' + (80 + o) + '" y1="31" x2="' + (80 + o) + '" y2="62" stroke="' + DARK + '" stroke-width="3"/><line x1="' + (57 + o) + '" y1="62" x2="' + (103 + o) + '" y2="62" stroke="' + DARK + '" stroke-width="3"/>';
+    const wheel = '<rect x="' + (76 + o) + '" y="40" width="8" height="14" rx="4" fill="' + (part === 'wheel' ? '#22c55e' : DARK) + '"/>';
+    const cord = '<path d="M' + (80 + o) + ' 30 C ' + (80 + o) + ' 14, ' + (96 + o) + ' 10, ' + (104 + o) + ' 2" stroke="' + MID + '" stroke-width="3" fill="none"/>';
+    return [label, cord + body + (part === 'left' ? left : part === 'right' ? right : '') + lines + wheel + (extra || '')];
+  };
+  const rays = (x, y) => [[-14, -8], [-16, 4], [-8, -16]].map(([a, b]) => '<line x1="' + (x + a * .5) + '" y1="' + (y + b * .5) + '" x2="' + (x + a) + '" y2="' + (y + b) + '" stroke="' + BLUE + '" stroke-width="3" stroke-linecap="round"/>').join('');
+
   const combo = (a, b) => [a + ' + ' + b, keycap(6, a) + '<text x="80" y="66" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="24" fill="' + DARK + '">+</text>' + keycap(92, b)];
 
   const ART = {
@@ -170,7 +189,27 @@ const Pictures = (function () {
     ctrlP: combo('Ctrl', 'P'),
     altF4: combo('Alt', 'F4'),
     altTab: combo('Alt', 'Tab'),
-    shiftA: combo('Shift', 'А')
+    shiftA: combo('Shift', 'А'),
+    // ---- отдельные клавиши
+    keyEnter: key1('Enter', 110),
+    keyShift: key1('Shift', 120),
+    keyCaps: key1('Caps Lock', 128),
+    keyBackspace: key1('Backspace', 136),
+    keyDelete: key1('Delete', 104),
+    keyArrows: ['Стрелки',
+      [[63, 20, '↑'], [24, 62, '←'], [63, 62, '↓'], [102, 62, '→']].map(([x, y, s]) =>
+        '<rect x="' + x + '" y="' + (y + 4) + '" width="34" height="34" rx="6" fill="' + MID + '"/><rect x="' + x + '" y="' + y + '" width="34" height="32" rx="6" fill="#fff" stroke="' + DARK + '" stroke-width="2.5"/>' +
+        '<text x="' + (x + 17) + '" y="' + (y + 23) + '" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="20" fill="' + DARK + '">' + s + '</text>').join('')],
+    // ---- действия мышью
+    mouseClick: mouseAct('Щелчок левой кнопкой', 'left', rays(58, 34)),
+    mouseDouble: mouseAct('Двойной щелчок', 'left', rays(58, 34) + '<text x="128" y="58" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="26" fill="' + BLUE + '">×2</text>'),
+    mouseRight: mouseAct('Щелчок правой кнопкой', 'right', [[14, -8], [16, 4], [8, -16]].map(([a, b]) => '<line x1="' + (102 + a * .5) + '" y1="' + (34 + b * .5) + '" x2="' + (102 + a) + '" y2="' + (34 + b) + '" stroke="#f59e0b" stroke-width="3" stroke-linecap="round"/>').join('')),
+    mouseWheel: mouseAct('Прокрутка колёсиком', 'wheel',
+      '<path d="M122 52 L130 40 L138 52Z" fill="#22c55e"/><path d="M122 66 L130 78 L138 66Z" fill="#22c55e"/><line x1="130" y1="50" x2="130" y2="68" stroke="#22c55e" stroke-width="4"/>'),
+    mouseDrag: mouseAct('Перетаскивание', 'left',
+      '<rect x="6" y="78" width="26" height="32" rx="3" fill="#fff" stroke="' + MID + '" stroke-width="2"/><path d="M24 78 L32 86 L24 86Z" fill="' + LIGHT + '"/>' +
+      '<path d="M36 90 C 70 112, 110 112, 132 92" stroke="' + BLUE + '" stroke-width="3" stroke-dasharray="6 5" fill="none"/><path d="M126 86 L138 88 L130 98Z" fill="' + BLUE + '"/>' +
+      '<rect x="128" y="64" width="28" height="22" rx="3" fill="#f6c453"/><rect x="128" y="60" width="12" height="6" rx="2" fill="#f6c453"/>', -28)
   };
 
   function svg(key) {
