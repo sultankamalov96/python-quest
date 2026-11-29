@@ -26,32 +26,33 @@
 <div id="total" class="summary"></div>
 <div id="out"></div>
 
-<script src="data/config.js?v=20261129a"></script>
-<script src="js/i18n.js?v=20261129a"></script>
-<script src="data/tasks.js?v=20261129a"></script>
-<script src="data/levels.js?v=20261129a"></script>
-<script src="data/quiz.js?v=20261129a"></script>
-<script src="data/exams.js?v=20261129a"></script>
-<script src="data/exams_dart.js?v=20261129a"></script>
-<script src="data/course.js?v=20261129a"></script>
-<script src="data/lessons.js?v=20261129a"></script>
-<script src="js/course.js?v=20261129a"></script>
-<script src="js/engine.js?v=20261129a"></script>
-<script src="js/pictures.js?v=20261129a"></script>
-<script src="js/flowchart.js?v=20261129a"></script>
-<script src="js/games/robot.js?v=20261129a"></script>
-<script src="js/games/mouse.js?v=20261129a"></script>
-<script src="js/games/keyboard.js?v=20261129a"></script>
-<script src="js/games/hotkeys.js?v=20261129a"></script>
-<script src="js/games/truefalse.js?v=20261129a"></script>
-<script src="js/games/count.js?v=20261129a"></script>
-<script src="js/games/turtle.js?v=20261129a"></script>
-<script src="js/games/tracer.js?v=20261129a"></script>
-<script src="js/games/memory.js?v=20261129a"></script>
-<script src="js/games/quiz.js?v=20261129a"></script>
-<script src="js/games/duel.js?v=20261129a"></script>
-<script src="js/games/minesweeper.js?v=20261129a"></script>
-<script src="js/games/bazaar.js?v=20261129a"></script>
+<script src="data/config.js?v=20261129b"></script>
+<script src="js/i18n.js?v=20261129b"></script>
+<script src="data/tasks.js?v=20261129b"></script>
+<script src="data/levels.js?v=20261129b"></script>
+<script src="data/quiz.js?v=20261129b"></script>
+<script src="data/exams.js?v=20261129b"></script>
+<script src="data/exams_dart.js?v=20261129b"></script>
+<script src="data/course.js?v=20261129b"></script>
+<script src="data/lessons.js?v=20261129b"></script>
+<script src="data/explain.js?v=20261129b"></script>
+<script src="js/course.js?v=20261129b"></script>
+<script src="js/engine.js?v=20261129b"></script>
+<script src="js/pictures.js?v=20261129b"></script>
+<script src="js/flowchart.js?v=20261129b"></script>
+<script src="js/games/robot.js?v=20261129b"></script>
+<script src="js/games/mouse.js?v=20261129b"></script>
+<script src="js/games/keyboard.js?v=20261129b"></script>
+<script src="js/games/hotkeys.js?v=20261129b"></script>
+<script src="js/games/truefalse.js?v=20261129b"></script>
+<script src="js/games/count.js?v=20261129b"></script>
+<script src="js/games/turtle.js?v=20261129b"></script>
+<script src="js/games/tracer.js?v=20261129b"></script>
+<script src="js/games/memory.js?v=20261129b"></script>
+<script src="js/games/quiz.js?v=20261129b"></script>
+<script src="js/games/duel.js?v=20261129b"></script>
+<script src="js/games/minesweeper.js?v=20261129b"></script>
+<script src="js/games/bazaar.js?v=20261129b"></script>
 <script>
 // ------------------------------------------------------------------ тесты интерпретатора
 // out — ожидаемый вывод (точно), err — подстрока ожидаемой ошибки
@@ -864,6 +865,38 @@ function checkCourse(section) {
       if ((tk.type === 'html' || tk.type === 'js') && (!tk.solution || !tk.starter || !(tk.checks || tk.tests || []).length)) errs.push(at + 'нужны заготовка, решение и проверки');
     });
     s.items.push({ name: key + ' — ' + L.topic, ok: !errs.length, detail: errs.join('\n') });
+  }
+
+  // объяснения: примеры и правильные варианты ошибок работают, подсказки указывают на программы
+  const ex = section('Уроки: сюжеты, примеры, ошибки, подсказки (' + Object.keys(EXPLAIN).length + ')');
+  for (const key of Object.keys(LESSONS)) {
+    const L = LESSONS[key], x = EXPLAIN[key] || {}, errs = [];
+    if (!L.control) {
+      if (!x.story || !x.hero) errs.push('нет сюжета');
+      if (!x.steps || x.steps.length < 2) errs.push('шагов меньше двух');
+      if (!x.skills || x.skills.length < 3) errs.push('целей «Теперь я умею» меньше трёх');
+      if (!x.mistakes || !x.mistakes.length) errs.push('нет частых ошибок');
+    }
+    (x.steps || []).forEach((sp, k) => {
+      if (!sp.title || !sp.pic) errs.push('шаг ' + (k + 1) + ': нет заголовка или картинки');
+      if (sp.code && !sp.lang) {
+        const r = Py.run(sp.code, { inputs: sp.inputs || [] });
+        if (!r.ok) errs.push('шаг ' + (k + 1) + ': пример не работает — ' + r.error);
+      }
+    });
+    (x.mistakes || []).forEach((m, k) => {
+      if (!m.bad || !m.good || !m.why) errs.push('ошибка ' + (k + 1) + ': нужны bad, good, why');
+      if (m.lang) return;
+      const rg = Py.run(m.good, { inputs: m.inputs || [] }), rb = Py.run(m.bad, { inputs: m.inputs || [] });
+      if (!rg.ok) errs.push('ошибка ' + (k + 1) + ': правильный вариант не работает — ' + rg.error);
+      else if (rb.ok && rb.output === rg.output) errs.push('ошибка ' + (k + 1) + ': неправильный вариант даёт тот же результат');
+    });
+    Object.keys(x.hints || {}).forEach(i => {
+      const tk = (L.tasks || [])[i];
+      if (!tk || !['code', 'html', 'js'].includes(tk.type)) errs.push('подсказка к заданию №' + (+i + 1) + ' — это не программа');
+    });
+    (x.hard || []).forEach(i => { if (!(L.tasks || [])[i]) errs.push('hard: нет задания №' + (+i + 1)); });
+    ex.items.push({ name: key + ' — ' + Course.lesson(+key.split('-')[0], +key.split('-')[1]).topic, ok: !errs.length, detail: errs.join('\n') });
   }
 }
 

@@ -48,7 +48,11 @@ const Progress = (function () {
   function gamePoints() {
     return Object.values(s.games).reduce((a, g) => a + (g.pts || 0), 0);
   }
-  const total = () => puzzlePoints() + gamePoints();
+  // очки за задания и блиц в разделе «Уроки» (js/course.js)
+  function coursePoints() {
+    return Object.values(s.course || {}).reduce((a, x) => a + (x.pts || 0), 0);
+  }
+  const total = () => puzzlePoints() + gamePoints() + coursePoints();
 
   function taskPoints(hints, wrong) {
     const p = CONFIG.points;
@@ -229,7 +233,7 @@ const Progress = (function () {
     get state() { return s; },
     save, reset, onChange: fn => listeners.push(fn),
     get storageOk() { return storageOk; },
-    puzzlePoints, gamePoints, total, taskPoints,
+    puzzlePoints, gamePoints, coursePoints, total, taskPoints,
     taskSolved, taskWrong, taskBonus,
     game, addGamePoints, levelDone, record, bump, seen, markSeen, levelsDone, levelCount,
     topicStars, gameStars,

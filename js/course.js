@@ -129,17 +129,31 @@ const Course = (function () {
     ? h('pre', { class: 'co-src' }, code)
     : h('div', { html: Highlight.code(code) }));
 
-  function taskNode(tk, i, st, onDone) {
-    const box = h('article', { class: 'co-task' + (st.done[i] ? ' done' : '') });
+  // уровни заданий: 🟢 разминка, 🟡 тренировка, 🔴 испытание; очки за уровень
+  const PTS = { 1: 5, 2: 10, 3: 15 };
+  const LV_ICON = { 1: '🟢', 2: '🟡', 3: '🔴' };
+  const lvlOf = tk => tk.lvl || (tk.type === 'code' || tk.type === 'html' || tk.type === 'js' ? 2 : 1);
+
+  function taskNode(tk, i, st, onDone, num) {
+    const lv = lvlOf(tk);
+    const box = h('article', { class: 'co-task lv' + lv + (st.done[i] ? ' done' : '') });
     const status = h('p', { class: 'co-status', 'aria-live': 'polite' });
     const ok = msg => {
       status.className = 'co-status ok';
       status.innerHTML = '✔ ' + rich(msg || t('co.right')) + (tk.explain ? ' <span class="muted">' + rich(tk.explain) + '</span>' : '');
-      if (!st.done[i]) { st.done[i] = true; Progress.save(); Sound.play('ok'); onDone(); }
+      if (!st.done[i]) {
+        st.done[i] = true;
+        st.pts = (st.pts || 0) + PTS[lv];
+        Progress.save();
+        Sound.play('ok');
+        FX.toast('+' + PTS[lv] + ' ' + t('co.pts'), LV_ICON[lv]);
+        onDone();
+      }
       box.classList.add('done');
     };
     const bad = msg => { status.className = 'co-status bad'; status.innerHTML = '✘ ' + rich(msg); Sound.play('bad'); };
-    add(box, h('div', { class: 'co-task-head' }, h('b', null, (i + 1) + '.'), h('span', { class: 'co-kind' }, t('co.kind.' + tk.type)), st.done[i] ? h('span', { class: 'co-check' }, '✔') : null),
+    add(box, h('div', { class: 'co-task-head' }, h('b', null, (num || i + 1) + '.'), h('span', { class: 'co-kind' }, t('co.kind.' + tk.type)),
+      h('span', { class: 'co-lv' }, LV_ICON[lv] + ' ' + PTS[lv]), st.done[i] ? h('span', { class: 'co-check' }, '✔') : null),
       h('div', { class: 'co-q', html: rich(tk.q) }));
     if (tk.code && tk.type !== 'code') add(box, codeBlock(tk.code, tk.lang));
 
@@ -227,6 +241,19 @@ const Course = (function () {
           h('button', { class: 'btn primary', onclick: check }, '✔ ' + t('co.check')),
           App.teacher && tk.solution ? h('button', { class: 'btn small ghost', onclick: () => { ta.value = tk.solution; st.code[i] = ta.value; preview(); } }, '👁 ' + t('co.solution')) : null));
     }
+    // подсказки по шагам: первая только наталкивает, последняя почти решает
+    if (tk.hints && tk.hints.length) {
+      const list = h('ol', { class: 'co-hints' });
+      let shown = 0;
+      const btn = h('button', { class: 'btn small ghost co-hint-btn', onclick: () => {
+        list.append(h('li', { html: rich(tk.hints[shown]) }));
+        shown++;
+        Sound.play('hint');
+        if (shown >= tk.hints.length) btn.hidden = true;
+        else btn.textContent = '💡 ' + t('co.hintMore', { n: shown + 1, total: tk.hints.length });
+      } }, '💡 ' + t('co.hint', { total: tk.hints.length }));
+      add(box, h('div', { class: 'co-hint-box' }, btn, list));
+    }
     add(box, status);
     if (st.done[i]) { status.className = 'co-status ok'; status.textContent = '✔ ' + t('co.doneBefore'); }
     return box;
@@ -277,7 +304,7 @@ const Course = (function () {
         },
           h('span', { class: 'co-n' }, L.n), h('span', { class: 'co-date' }, L.date),
           h('span', { class: 'co-topic' }, L.topic, nx && nx.n === L.n ? h('span', { class: 'co-badge next' }, t('co.nextBadge')) : null),
-          h('span', { class: 'co-state' }, ready(L) ? '✅' : '⏳'))))));
+          h('span', { class: 'co-state' }, ready(L) ? (starsOf(L) ? h('span', { class: 'co-stars small', title: t('co.starsLabel') }, starLine(starsOf(L))) : '✅') : '⏳'))))));
     });
   }
 
@@ -295,41 +322,235 @@ const Course = (function () {
     return own.concat(L.m.quiz || []);
   };
 
+  // ---------------------------------------------------------------- живые примеры: можно менять код и запускать
+  // lang: python (по умолчанию), html — живой просмотр, js — вывод console.log, text/css — только показать
+  function runner(code, lang, inputs, opts) {
+    opts = opts || {};
+    lang = lang || 'python';
+    const box = h('div', { class: 'co-run' + (opts.fixed ? ' fixed' : '') });
+    if (lang === 'text' || lang === 'css') { add(box, h('pre', { class: 'co-src' }, code)); return box; }
+    const out = lang === 'html' ? h('iframe', { class: 'co-preview mini', title: t('co.preview') }) : h('pre', { class: 'co-out' });
+    let get;
+    if (opts.fixed) {
+      add(box, codeBlock(code, lang));
+      get = () => code;
+    } else if (lang === 'python') {
+      const host = h('div', { class: 'co-mini' });
+      add(box, host);
+      const ed = Editor.create(host, { value: code });
+      get = () => ed.getValue();
+    } else {
+      const ta = h('textarea', { class: 'input co-src-edit mini', rows: String(Math.min(14, code.split('\n').length + 1)), spellcheck: 'false', 'aria-label': t('co.codeField') });
+      ta.value = code;
+      if (lang === 'html') ta.addEventListener('input', () => { out.srcdoc = ta.value; });
+      get = () => ta.value;
+      if (lang === 'html') { add(box, h('div', { class: 'co-web' }, ta, out)); out.srcdoc = code; return box; }
+      add(box, ta);
+    }
+    if (lang === 'html') { out.srcdoc = code; add(box, out); return box; }
+    let inp = null;
+    if (inputs && inputs.length) {
+      inp = h('textarea', { class: 'input co-inputs', rows: String(inputs.length), spellcheck: 'false', 'aria-label': t('co.inputsPh') });
+      inp.value = inputs.join('\n');
+      if (!opts.fixed) add(box, h('label', { class: 'co-label' }, t('co.inputs'), inp));
+    }
+    const run = async () => {
+      if (lang === 'js') {
+        const r = await runJS(get(), []);
+        out.className = 'co-out' + (r.ok ? '' : ' bad');
+        out.textContent = r.ok ? (r.out.join('\n') || t('co.nothing')) : '⚠ ' + r.err;
+        return;
+      }
+      const r = Py.run(get(), { inputs: inp ? inp.value.split('\n') : [], maxSteps: STEPS });
+      out.className = 'co-out' + (r.ok ? '' : ' bad');
+      out.textContent = r.ok ? (r.output || t('co.nothing')) : '⚠ ' + r.error;
+    };
+    add(box, opts.ask ? h('p', { class: 'co-ask' }, '🤔 ' + opts.ask) : null,
+      h('div', { class: 'row wrap' }, h('button', { class: 'btn small' + (opts.fixed ? '' : ' primary'), onclick: run }, '▶ ' + t('co.run')),
+        inputs && inputs.length && opts.fixed ? h('span', { class: 'muted small' }, t('co.exIn') + ' ' + inputs.join(' ⏎ ')) : null),
+      out);
+    return box;
+  }
+
+  function stepNode(sp, k) {
+    return h('article', { class: 'co-step' },
+      h('div', { class: 'co-step-head' }, h('span', { class: 'co-step-pic', 'aria-hidden': 'true' }, sp.pic || '💡'),
+        h('div', null, h('span', { class: 'co-step-n' }, t('co.step', { n: k + 1 })), h('h3', null, sp.title))),
+      sp.text ? h('div', { class: 'co-step-text', html: rich(sp.text) }) : null,
+      sp.code ? runner(sp.code, sp.lang, sp.inputs, { ask: sp.ask }) : null);
+  }
+
+  function mistakeNode(m) {
+    return h('article', { class: 'co-mistake' },
+      h('div', { class: 'co-mis-grid' },
+        h('div', { class: 'co-mis bad' }, h('b', null, '✘ ' + t('co.misBad')), runner(m.bad, m.lang, m.inputs, { fixed: true })),
+        h('div', { class: 'co-mis good' }, h('b', null, '✔ ' + t('co.misGood')), runner(m.good, m.lang, m.inputs, { fixed: true }))),
+      h('p', { class: 'co-mis-why', html: '💬 ' + rich(m.why) }));
+  }
+
+  // звёзды урока — по доле набранных очков (у контрольной — лучший вариант)
+  function starsOf(L) {
+    const s = Progress.state.course || {};
+    const one = (list, st) => {
+      if (!st || !list.length) return [0, 0];
+      const all = list.reduce((a, tk) => a + PTS[lvlOf(tk)], 0);
+      const got = list.reduce((a, tk, i) => a + (st.done[i] ? PTS[lvlOf(tk)] : 0), 0);
+      return [got, all];
+    };
+    const key = L.g + '-' + L.n;
+    const res = variants(L).map((list, vi) => one(list, s[key + (L.m.control ? '-v' + vi : '')]));
+    const best = res.reduce((a, b) => (b[1] && b[0] / b[1] > (a[1] ? a[0] / a[1] : -1) ? b : a), [0, 0]);
+    return best[1] ? Math.floor(3 * best[0] / best[1] + 1e-9) : 0;
+  }
+  const starLine = n => '★'.repeat(n) + '☆'.repeat(3 - n);
+
   function page(v, g, n) {
     const L = lesson(g, n);
     if (!L) return App.go('#/course/' + g);
     head(v, [['#/course', t('co.title')], ['#/course/' + g, COURSE[g].title]], t('co.lessonN', { n }) + '. ' + L.topic,
       L.date + ' · ' + QN[L.q] + ' ' + t('co.quarter') + ' · ' + t('co.week', { n: L.w }));
-    add(v, h('section', { class: 'panel co-hw' }, h('b', null, '🏠 ' + t('co.hw') + ': '), L.hw));
-    if (!ready(L)) { add(v, h('p', { class: 'empty muted' }, '⏳ ' + t('co.notReady'))); return; }
-    const key = g + '-' + n, st = store(key);
+    if (!ready(L)) { add(v, h('section', { class: 'panel co-hw' }, h('b', null, '🏠 ' + t('co.hw') + ': '), L.hw), h('p', { class: 'empty muted' }, '⏳ ' + t('co.notReady'))); return; }
+    const m = L.m, key = g + '-' + n;
     const vars = variants(L);
     let vi = 0;
     const tasksBox = h('div', { class: 'co-tasks' });
     const counter = h('span', { class: 'co-counter' });
+    const stars = h('span', { class: 'co-stars', 'aria-label': t('co.starsLabel') });
+    const stOf = () => store(key + (m.control ? '-v' + vi : ''));
+    const refresh = () => {
+      const list = vars[vi], s = stOf();
+      const doneN = list.filter((_, i) => s.done[i]).length;
+      counter.textContent = t('co.doneOf', { n: doneN, total: list.length }) + ' · ' + t('co.ptsOf', { n: s.pts || 0 });
+      stars.textContent = starLine(starsOf(L));
+      return doneN === list.length;
+    };
     const draw = () => {
       tasksBox.innerHTML = '';
-      const list = vars[vi];
-      const doneN = () => list.filter((_, i) => store(key + (L.m.control ? '-v' + vi : '')).done[i]).length;
-      const s = store(key + (L.m.control ? '-v' + vi : ''));
-      const upd = () => { counter.textContent = t('co.doneOf', { n: doneN(), total: list.length }); if (doneN() === list.length) { FX.confetti(); FX.toast(t('co.allDone'), '🎉'); } };
-      list.forEach((tk, i) => tasksBox.append(taskNode(tk, i, s, upd)));
-      counter.textContent = t('co.doneOf', { n: doneN(), total: list.length });
+      const list = vars[vi], s = stOf();
+      // сначала разминка, потом тренировка, потом испытание; номер задания сохраняется в прогрессе
+      const order = list.map((tk, i) => [tk, i]).sort((a, b) => lvlOf(a[0]) - lvlOf(b[0]) || a[1] - b[1]);
+      let lastLv = 0;
+      order.forEach(([tk, i], k) => {
+        const lv = lvlOf(tk);
+        if (lv !== lastLv) { tasksBox.append(h('h3', { class: 'co-lv-head lv' + lv }, LV_ICON[lv] + ' ' + t('co.lv' + lv), h('span', { class: 'muted small' }, ' · ' + t('co.lvPts', { n: PTS[lv] })))); lastLv = lv; }
+        tasksBox.append(taskNode(tk, i, s, () => {
+          if (refresh()) { FX.confetti(); Sound.play('win'); FX.toast(t('co.allDone'), '🏅'); }
+          App.updateScore();
+        }, k + 1));
+      });
+      refresh();
     };
     const games = gamesOf(L), quiz = quizOf(L);
-    add(v, 
-      L.m.intro ? h('section', { class: 'panel co-intro', html: rich(L.m.intro) }) : null,
-      h('section', { class: 'panel' },
-        h('div', { class: 'row wrap co-bar' },
-          h('h2', null, '🎮 ' + t('co.gamesTitle')),
-          quiz.length >= 6 ? h('a', { class: 'btn primary', href: '#/course/' + g + '/' + n + '/game' }, '🏆 ' + t('co.teamGame')) : null,
-          games.map(([href, label]) => h('a', { class: 'btn', href }, label)),
-          h('a', { class: 'btn ghost', href: '#/course/' + g + '/' + n + '/print' }, '🖨 ' + t('co.card')))),
-      L.m.criteria ? h('section', { class: 'panel' }, h('h2', null, '📋 ' + t('co.criteria')), h('ul', null, L.m.criteria.map(c => h('li', { html: rich(c) })))) : null,
-      h('div', { class: 'row wrap co-bar' }, h('h2', null, '✏️ ' + t('co.tasks')), counter,
+    const sections = [];
+    const sec = (id, icon, title, ...kids) => { const el = h('section', { class: 'panel co-sec', id: 'co-' + id }, h('h2', null, icon + ' ' + title), ...kids); sections.push([id, icon, title, el]); return el; };
+    const storyEl = m.story ? h('section', { class: 'panel co-story' }, h('span', { class: 'co-hero', 'aria-hidden': 'true' }, m.hero || '🎬'),
+      h('div', null, h('b', { class: 'co-story-title' }, t('co.story')), h('div', { html: rich(m.story) }))) : null;
+    const stepsEl = m.steps && m.steps.length ? sec('steps', '📖', t('co.steps'), h('p', { class: 'muted' }, t('co.stepsLead')), h('div', { class: 'co-steps' }, m.steps.map(stepNode))) : null;
+    const misEl = m.mistakes && m.mistakes.length ? sec('mistakes', '⚠️', t('co.mistakes'), m.mistakes.map(mistakeNode)) : null;
+    const sheetEl = m.intro ? sec('sheet', '📌', m.control ? t('co.controlAbout') : t('co.sheet'), h('div', { class: 'co-intro', html: rich(m.intro) })) : null;
+    const reviewEl = m.control ? h('div', { class: 'co-review' }, h('b', null, '📚 ' + t('co.review') + ' '),
+      m.control.from.map(k => { const o = lesson(g, k); return o && ready(o) ? h('a', { class: 'chip', href: '#/course/' + g + '/' + k }, k + '. ' + o.topic) : null; })) : null;
+    if (reviewEl && sheetEl) sheetEl.append(reviewEl);
+    const critEl = m.criteria ? sec('criteria', '📋', t('co.criteria'), h('ul', null, m.criteria.map(c => h('li', { html: rich(c) })))) : null;
+    const tasksEl = sec('tasks', '✏️', t('co.tasks'),
+      h('div', { class: 'row wrap co-bar' }, stars, counter,
         vars.length > 1 ? h('div', { class: 'chips' }, vars.map((_, k) => h('button', { class: 'chip' + (k === vi ? ' on' : ''), onclick: e => { vi = k; e.currentTarget.parentNode.querySelectorAll('.chip').forEach((c, j) => c.classList.toggle('on', j === k)); draw(); } }, t('co.variant', { n: k + 1 })))) : null),
       tasksBox);
+    const skillSt = store(key);
+    if (!skillSt.skills) skillSt.skills = {};
+    const skillsEl = m.skills && m.skills.length ? sec('skills', '✅', t('co.skills'), h('p', { class: 'muted' }, t('co.skillsLead')),
+      h('div', { class: 'co-skills' }, m.skills.map((sk, k) => {
+        const cb = h('input', { type: 'checkbox', onchange: e => { skillSt.skills[k] = e.target.checked; Progress.save(); if (m.skills.every((_, j) => skillSt.skills[j])) FX.toast(t('co.skillsAll'), '💪'); } });
+        cb.checked = !!skillSt.skills[k];
+        return h('label', { class: 'co-skill' }, cb, h('span', { html: rich(sk) }));
+      }))) : null;
+    const playEl = sec('play', '🎮', t('co.gamesTitle'), h('div', { class: 'row wrap co-bar' },
+      quiz.length >= 4 ? h('a', { class: 'btn primary', href: '#/course/' + g + '/' + n + '/blitz' }, '⚡ ' + t('co.blitz')) : null,
+      quiz.length >= 6 ? h('a', { class: 'btn', href: '#/course/' + g + '/' + n + '/game' }, '🏆 ' + t('co.teamGame')) : null,
+      games.map(([href, label]) => h('a', { class: 'btn', href }, label)),
+      h('a', { class: 'btn ghost', href: '#/course/' + g + '/' + n + '/print' }, '🖨 ' + t('co.card'))));
+    const hwEl = sec('hw', '🏠', t('co.hw'), h('p', null, L.hw));
+    hwEl.classList.add('co-hw');
+    // карта урока: быстрый переход к разделам (без смены #адреса — он занят роутером)
+    const mapEl = h('nav', { class: 'co-map', 'aria-label': t('co.map') }, sections.map(([id, icon, title, el]) =>
+      h('button', { class: 'chip', onclick: () => el.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, icon + ' ' + title)));
+    add(v, mapEl, storyEl, stepsEl, misEl, sheetEl, critEl, tasksEl, skillsEl, playEl, hwEl);
     draw();
+  }
+
+  // ---------------------------------------------------------------- блиц: 60 секунд, вопросы урока, личный рекорд
+  function blitz(v, g, n) {
+    const L = lesson(g, n);
+    if (!L || !ready(L)) return App.go('#/course/' + g);
+    const st = store(g + '-' + n);
+    const pool = quizOf(L);
+    head(v, [['#/course', t('co.title')], ['#/course/' + g, COURSE[g].title], ['#/course/' + g + '/' + n, t('co.lessonN', { n })]], '⚡ ' + t('co.blitz'), L.topic);
+    const box = h('div', { class: 'co-blitz' });
+    add(v, box);
+    let timer = 0;
+    App.onLeave(() => clearInterval(timer));
+    function intro() {
+      box.innerHTML = '';
+      add(box, h('p', { class: 'lead' }, t('co.blitzLead')), h('p', null, '🏅 ' + t('co.record', { n: st.blitz || 0 })),
+        h('button', { class: 'btn primary', onclick: play }, '▶ ' + t('co.start')));
+    }
+    function play() {
+      const LEN = 60;
+      let score = 0, wrong = 0, qs = mix(pool), k = 0, busy = false;
+      const end = Date.now() + LEN * 1000;
+      const bar = h('span', { class: 'co-blitz-bar' }), clock = h('b', { class: 'co-blitz-clock' }), sc = h('b', { class: 'co-blitz-score' }, '0');
+      const card = h('div', { class: 'co-blitz-card' });
+      box.innerHTML = '';
+      add(box, h('div', { class: 'co-blitz-top' }, h('span', null, '⏱ ', clock), h('span', { class: 'bar' }, bar), h('span', null, '✔ ', sc)), card);
+      const tick = () => {
+        const left = Math.max(0, end - Date.now());
+        clock.textContent = Math.ceil(left / 1000);
+        bar.style.width = (left / LEN / 10) + '%';
+        if (!left) finish();
+      };
+      const answer = right => {
+        if (busy) return;
+        busy = true;
+        if (right) { score++; sc.textContent = score; Sound.play('coin'); card.classList.add('ok'); }
+        else { wrong++; Sound.play('bad'); card.classList.add('bad'); }
+        setTimeout(() => { busy = false; k++; next(); }, right ? 350 : 1100);
+      };
+      function next() {
+        if (Date.now() >= end) return;
+        if (k >= qs.length) { qs = mix(pool); k = 0; }
+        const q = qs[k];
+        card.className = 'co-blitz-card';
+        card.innerHTML = '';
+        add(card, h('div', { class: 'co-game-q', html: rich(q.q) }), q.code ? codeBlock(q.code, q.lang) : null);
+        if (q.type === 'choice') {
+          add(card, h('div', { class: 'co-game-opts' }, mix(q.options.map((o, j) => [o, j === 0])).map(([o, right], j) =>
+            h('button', { class: 'btn co-game-opt', onclick: e => { e.currentTarget.classList.add(right ? 'right' : 'wrong'); if (!right) card.querySelectorAll('.co-game-opt').forEach(b => { if (b.dataset.r) b.classList.add('right'); }); answer(right); }, 'data-r': right ? '1' : null },
+              h('b', null, LET[j] + ') '), h('span', { html: rich(o) })))));
+        } else {
+          const inp = h('input', { class: 'input co-input', autocomplete: 'off', spellcheck: 'false', placeholder: t('co.answerPh'), 'aria-label': t('co.answerPh') });
+          const go = () => { const r = checkInput(q, inp.value); if (!r) add(card, h('p', { class: 'co-status bad' }, t('co.rightWas') + ' ' + answers(q)[0])); answer(r); };
+          inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+          add(card, h('div', { class: 'row co-row' }, inp, h('button', { class: 'btn primary', onclick: go }, t('co.check'))));
+          setTimeout(() => inp.focus(), 30);
+        }
+      }
+      function finish() {
+        clearInterval(timer);
+        const old = st.blitz || 0;
+        const rec = score > old;
+        if (rec) { st.blitz = score; st.pts = (st.pts || 0) + (score - old) * 2; Progress.save(); App.updateScore(); FX.confetti(); Sound.play('win'); }
+        box.innerHTML = '';
+        add(box, h('h2', null, (rec ? '🏅 ' + t('co.newRecord') : '⏱ ' + t('co.timeUp'))),
+          h('p', { class: 'lead' }, t('co.blitzResult', { n: score, w: wrong })),
+          rec && old ? h('p', null, t('co.blitzPts', { n: (score - old) * 2 })) : null,
+          h('p', null, '🏅 ' + t('co.record', { n: st.blitz || 0 })),
+          h('div', { class: 'row wrap' }, h('button', { class: 'btn primary', onclick: play }, '↺ ' + t('co.again')), h('a', { class: 'btn', href: '#/course/' + g + '/' + n }, t('co.back'))));
+      }
+      timer = setInterval(tick, 200);
+      tick();
+      next();
+    }
+    intro();
   }
 
   // ---------------------------------------------------------------- командная викторина для проектора
@@ -446,5 +667,6 @@ const Course = (function () {
 
   const totalCount = () => GRADES.reduce((s, g) => s + COURSE[g].lessons.length, 0);
   const readyCount = () => GRADES.reduce((s, g) => s + lessonsOf(g).filter(ready).length, 0);
-  return { totalCount, readyCount, index, grade, page, game, printCard, lesson, lessonsOf, variants, checkCode, checkInput, checkHTML, checkJS, runJS, normOut, GRADES };
+  const points = () => Object.values(Progress.state.course || {}).reduce((a, x) => a + (x.pts || 0), 0);
+  return { points, starsOf, lvlOf, blitz, totalCount, readyCount, index, grade, page, game, printCard, lesson, lessonsOf, variants, checkCode, checkInput, checkHTML, checkJS, runJS, normOut, GRADES };
 })();

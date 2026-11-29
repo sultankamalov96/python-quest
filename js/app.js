@@ -129,6 +129,7 @@ const App = (function () {
     [/^\/course\/(\d+)$/, m => Course.grade(view(), +m[1])],
     [/^\/course\/(\d+)\/(\d+)$/, m => Course.page(view(), +m[1], +m[2])],
     [/^\/course\/(\d+)\/(\d+)\/game$/, m => Course.game(view(), +m[1], +m[2])],
+    [/^\/course\/(\d+)\/(\d+)\/blitz$/, m => Course.blitz(view(), +m[1], +m[2])],
     [/^\/course\/(\d+)\/(\d+)\/print$/, m => Course.printCard(view(), +m[1], +m[2])],
     [/^\/achievements$/, renderAchievements],
     [/^\/teacher$/, () => Teacher.render(view())],
