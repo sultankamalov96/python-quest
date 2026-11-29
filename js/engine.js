@@ -39,7 +39,7 @@
     Exception: null, ArithmeticError: 'Exception', ZeroDivisionError: 'ArithmeticError', LookupError: 'Exception',
     IndexError: 'LookupError', KeyError: 'LookupError', ValueError: 'Exception', TypeError: 'Exception',
     NameError: 'Exception', AttributeError: 'Exception', OSError: 'Exception', FileNotFoundError: 'OSError',
-    AssertionError: 'Exception', RuntimeError: 'Exception'
+    AssertionError: 'Exception', RuntimeError: 'Exception', OperationalError: 'Exception'
   };
 
   // ---------------------------------------------------------------- значения
@@ -356,6 +356,19 @@
     stmt() {
       const t = this.peek();
       if (t.t === 'indent') throw this.err('неверный отступ — лишние пробелы в начале строки');
+      if (t.t === 'op' && t.v === '@') {
+        const decorators = [];
+        while (this.isOp('@')) {
+          this.next();
+          decorators.push(this.expr());
+          if (this.peek().t !== 'nl') throw this.err('после декоратора — новая строка с def');
+          this.next();
+        }
+        if (!this.isKw('def')) throw this.err('после декоратора @… должна идти функция def');
+        const d = this.defStmt();
+        d.decorators = decorators;
+        return [d];
+      }
       if (t.t === 'name') {
         switch (t.v) {
           case 'if': return [this.ifStmt()];
@@ -680,6 +693,27 @@
       return { k: 'with', e, as, body: this.block('with'), line: t.line };
     }
 
+    // остальные части генератора: [x for a in A for b in B if условие …]
+    moreGens(first) {
+      const gens = [first];
+      for (;;) {
+        if (this.isKw('if')) {
+          this.next();
+          const c = this.orTest();
+          const g = gens[gens.length - 1];
+          g.cond = g.cond ? { k: 'and', a: g.cond, b: c, line: c.line } : c;
+          continue;
+        }
+        if (this.isKw('for')) {
+          this.next();
+          const names = this.forTarget();
+          gens.push({ names, iter: this.orTest(), cond: null });
+          continue;
+        }
+        return gens;
+      }
+    }
+
     // ---- выражения
     exprList() {
       const e = this.expr();
@@ -821,10 +855,9 @@
                   this.next();
                   const names = this.forTarget();
                   const iter = this.orTest();
-                  let cond = null;
-                  if (this.isKw('if')) { this.next(); cond = this.orTest(); }
+                  const gens = this.moreGens({ names, iter, cond: null });
                   if (!this.isOp(')')) throw this.err('генераторное выражение должно быть единственным аргументом: sum(x for x in a)');
-                  args.push({ k: 'listcomp', elt: a, names, iter, cond, line: a.line });
+                  args.push({ k: 'listcomp', elt: a, gens, line: a.line });
                 } else args.push(a);
               }
             }
@@ -906,10 +939,9 @@
             this.next();
             const names = this.forTarget();
             const iter = this.orTest();
-            let cond = null;
-            if (this.isKw('if')) { this.next(); cond = this.orTest(); }
+            const gens = this.moreGens({ names, iter, cond: null });
             this.expectOp(']', 'не хватает закрывающей скобки «]» в генераторе списка');
-            return { k: 'listcomp', elt: items[0], names, iter, cond, line: t.line };
+            return { k: 'listcomp', elt: items[0], gens, line: t.line };
           }
           if (!this.isOp(',')) break;
           this.next();
@@ -926,10 +958,9 @@
           this.next();
           const names = this.forTarget();
           const iter = this.orTest();
-          let cond = null;
-          if (this.isKw('if')) { this.next(); cond = this.orTest(); }
+          const gens = this.moreGens({ names, iter, cond: null });
           close();
-          return { k: kind, key, elt: val, names, iter, cond, line: t.line };
+          return { k: kind, key, elt: val, gens, line: t.line };
         };
         if (this.isOp(':')) {
           this.next();
@@ -1043,6 +1074,7 @@
     };
     ctx.globals = ctx.vars;
     Object.assign(ctx.builtins, BUILTINS);
+    ctx.builtins.__name__ = '__main__';
     const user = opts.builtins || {};
     for (const name of Object.keys(user)) ctx.builtins[name] = wrapJS(name, user[name]);
     if (opts.vars) for (const k of Object.keys(opts.vars)) ctx.vars[k] = fromJS(opts.vars[k]);
@@ -1310,16 +1342,26 @@
 
   function formatSpec(v, spec, ctx) {
     if (!spec) return str(v, ctx);
-    const m = /^(?:(.)?([<>^]))?([+-])?(0)?(\d+)?(,)?(?:\.(\d+))?([fdse%])?$/.exec(spec);
+    const m = /^(?:(.)?([<>^]))?([+-])?(0)?(\d+)?(,)?(?:\.(\d+))?([fdse%gxXbo])?$/.exec(spec);
     if (!m) throw fail(ctx, 'непонятный формат «' + spec + '» — например: {x:.2f}, {x:>8}, {x:,}', 'ValueError');
     let [, fill, align, sign, zero, width, comma, prec, type] = m;
     let s, numeric = isNum(v);
-    if (type === 'f' || type === '%' || (prec !== undefined && numeric && type !== 's')) {
+    if (type === 'g') {
+      // общий формат: значащие цифры без лишних нулей — f"{18.0:g}" → 18
+      if (!numeric) throw fail(ctx, 'формат g работает только с числами', 'ValueError');
+      s = String(Number(numVal(v).toPrecision(prec === undefined ? 6 : Math.max(1, +prec))));
+    } else if (type === 'f' || type === '%' || (prec !== undefined && numeric && type !== 's')) {
       if (!numeric) throw fail(ctx, 'формат .' + (prec || 6) + 'f работает только с числами', 'ValueError');
       let x = numVal(v) * (type === '%' ? 100 : 1);
       s = x.toFixed(prec === undefined ? 6 : +prec);
       if (comma) { const [i, f] = s.split('.'); s = i.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f !== undefined ? '.' + f : ''); }
       if (type === '%') s += '%';
+    } else if ('xXbo'.includes(type || '_')) {
+      // f"{255:02X}" → FF, f"{5:b}" → 101
+      if (!isIntLike(v)) throw fail(ctx, 'формат ' + type + ' — только для целых чисел', 'ValueError');
+      const base = { x: 16, X: 16, b: 2, o: 8 }[type];
+      s = (+v < 0 ? '-' : '') + Math.abs(+v).toString(base);
+      if (type === 'X') s = s.toUpperCase();
     } else if (type === 'd') {
       if (!isIntLike(v)) throw fail(ctx, 'формат d — только для целых чисел', 'ValueError');
       s = String(+v);
@@ -1526,18 +1568,28 @@
   // Генератор списка. Переменные цикла, как в Python 3, не «вытекают» наружу.
   // Каждый элемент — шаг программы, чтобы бесконечные и огромные списки останавливались лимитом шагов.
   function listComp(n, ctx) {
-    const scope = ctx.vars, saved = n.names.map(v => [v, Object.prototype.hasOwnProperty.call(scope, v), scope[v]]);
+    const gens = n.gens || [{ names: n.names, iter: n.iter, cond: n.cond }];
+    const scope = ctx.vars;
+    const allNames = Array.from(new Set(gens.flatMap(g => g.names)));
+    const saved = allNames.map(v => [v, Object.prototype.hasOwnProperty.call(scope, v), scope[v]]);
     const out = n.k === 'dictcomp' ? new PyDict() : n.k === 'setcomp' ? new PySet() : [];
-    try {
-      for (const v of Array.from(seqOf(evaluate(n.iter, ctx), ctx, true))) {
+    const emit = () => {
+      if (n.k === 'dictcomp') { const k = evaluate(n.key, ctx); out.m.set(keyOf(k, ctx), [k, evaluate(n.elt, ctx)]); }
+      else if (n.k === 'setcomp') { const x = evaluate(n.elt, ctx); out.m.set(keyOf(x, ctx), x); }
+      else out.push(evaluate(n.elt, ctx));
+    };
+    const loop = gi => {
+      if (gi === gens.length) return emit();
+      const g = gens[gi];
+      for (const v of Array.from(seqOf(evaluate(g.iter, ctx), ctx, true))) {
         if (++ctx.steps > ctx.maxSteps) step(ctx, n.line);
-        if (n.names.length > 1) assign(forTuple(n.names), v, ctx); else scope[n.names[0]] = v;
-        if (n.cond && !truthy(evaluate(n.cond, ctx))) continue;
-        if (n.k === 'dictcomp') { const k = evaluate(n.key, ctx); out.m.set(keyOf(k, ctx), [k, evaluate(n.elt, ctx)]); }
-        else if (n.k === 'setcomp') { const x = evaluate(n.elt, ctx); out.m.set(keyOf(x, ctx), x); }
-        else out.push(evaluate(n.elt, ctx));
+        if (g.names.length > 1) assign(forTuple(g.names), v, ctx); else scope[g.names[0]] = v;
+        if (g.cond && !truthy(evaluate(g.cond, ctx))) continue;
+        loop(gi + 1);
       }
-    } finally {
+    };
+    try { loop(0); }
+    finally {
       saved.forEach(([v, had, old]) => { if (had) scope[v] = old; else delete scope[v]; });
     }
     return out;
@@ -1862,10 +1914,18 @@
         yield step(ctx, s.line);
         return;
       }
-      case 'def':
-        setVar(s.name, makeFunc(s, ctx), ctx);
+      case 'def': {
+        let f = makeFunc(s, ctx);
+        // декораторы применяются снизу вверх: @app.route("/") регистрирует функцию как страницу сайта
+        for (const dn of (s.decorators || []).slice().reverse()) {
+          const dec = evaluate(dn, ctx);
+          if (!(dec instanceof PyFunc)) throw fail(ctx, 'декоратор должен быть функцией', 'TypeError');
+          f = dec.fn([f], {}, ctx);
+        }
+        setVar(s.name, f, ctx);
         yield step(ctx, s.line);
         return;
+      }
       case 'class': {
         let base = null;
         if (s.base) {
@@ -2559,6 +2619,187 @@
     return new PyModule('tkinter', attrs);
   }
 
+  // ---------------------------------------------------------------- flask (учебная модель веб-сервера)
+  // app.route регистрирует страницы; страница урока (js/course.js) открывает их в «мини-браузере» через Py.flaskRequest
+  function flaskModule(ctx) {
+    if (!ctx.flask) ctx.flask = { routes: [], ran: false, request: null };
+    const F = ctx.flask;
+    const app = {
+      pyType: 'Flask', pyRepr: () => '<Flask app>',
+      getattr(name) {
+        if (name === 'route') return B('route', (args, kw, cx) => {
+          const path = str(args[0]);
+          return B('decorator', ([fn]) => { F.routes.push({ path, fn }); return fn; });
+        });
+        if (name === 'run') return B('run', () => { F.ran = true; return null; });
+        return undefined;
+      }
+    };
+    const dictOf = obj => { const d = new PyDict(); Object.keys(obj).forEach(k => d.m.set(keyOf(k), [k, obj[k]])); return d; };
+    const request = {
+      pyType: 'Request', pyRepr: () => '<Request>',
+      getattr(name) {
+        const r = F.request || { args: {}, path: '/', method: 'GET' };
+        if (name === 'args' || name === 'form') return dictOf(name === 'args' ? r.args : r.form || {});
+        if (name === 'path') return r.path;
+        if (name === 'method') return r.method;
+        return undefined;
+      }
+    };
+    return new PyModule('flask', {
+      Flask: B('Flask', () => app),
+      request,
+      render_template_string: B('render_template_string', (args, kw, cx) => renderTemplate(str(args[0]), kw, cx)),
+      redirect: B('redirect', args => ({ pyType: 'Redirect', to: str(args[0]), pyRepr: () => '<Redirect>' })),
+      jsonify: B('jsonify', (args, kw, cx) => JSON.stringify(toJSON(args.length ? args[0] : dictOf(kw)), null, 2)),
+      escape: B('escape', args => String(str(args[0])).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])))
+    });
+  }
+  function toJSON(v) {
+    if (v instanceof PyDict) { const o = {}; v.m.forEach(e => { o[str(e[0])] = toJSON(e[1]); }); return o; }
+    if (Array.isArray(v)) return v.map(toJSON);
+    if (v instanceof PyTuple) return v.items.map(toJSON);
+    if (v instanceof PyFloat) return v.v;
+    return v;
+  }
+  // шаблоны: {{ выражение }}, {% for x in список %}…{% endfor %}, {% if условие %}…{% else %}…{% endif %}
+  function renderTemplate(tpl, vars, ctx) {
+    const scope = Object.create(ctx.globals);
+    Object.keys(vars).forEach(k => { scope[k] = vars[k]; });
+    const toks = tpl.split(/({{[\s\S]*?}}|{%[\s\S]*?%})/);
+    let i = 0;
+    const evalIn = (src, sc) => {
+      const p = new Parser(tokenize(src.trim()));
+      const e = p.expr();
+      const saved = ctx.vars; ctx.vars = sc;
+      try { return evaluate(e, ctx); } finally { ctx.vars = saved; }
+    };
+    const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    function block(sc, stopAt) {
+      let out = '';
+      while (i < toks.length) {
+        const tk = toks[i];
+        if (tk.startsWith('{{')) { out += esc(str(evalIn(tk.slice(2, -2), sc), ctx)); i++; continue; }
+        if (tk.startsWith('{%')) {
+          const cmd = tk.slice(2, -2).trim();
+          if (stopAt.some(s => cmd === s || cmd.startsWith(s + ' '))) return out;
+          i++;
+          let m;
+          if ((m = /^for\s+(\w+)\s+in\s+([\s\S]+)$/.exec(cmd))) {
+            const items = Array.from(seqOf(evalIn(m[2], sc), ctx));
+            const start = i;
+            if (!items.length) { block(sc, ['endfor']); }
+            items.forEach(x => { i = start; const s2 = Object.create(sc); s2[m[1]] = x; out += block(s2, ['endfor']); });
+            i++;
+            continue;
+          }
+          if ((m = /^if\s+([\s\S]+)$/.exec(cmd))) {
+            const yes = truthy(evalIn(m[1], sc));
+            const a = block(sc, ['else', 'endif']);
+            let b = '';
+            if (toks[i] && toks[i].slice(2, -2).trim() === 'else') { i++; b = block(sc, ['endif']); }
+            i++;
+            out += yes ? a : b;
+            continue;
+          }
+          throw fail(ctx, 'в шаблоне непонятная команда {% ' + cmd + ' %}');
+        }
+        out += tk; i++;
+      }
+      return out;
+    }
+    return block(scope, []);
+  }
+  // запрос к учебному серверу: путь → ответ (HTML-текст)
+  function flaskRequest(ctx, url) {
+    const F = ctx.flask;
+    if (!F) return { status: 500, body: 'В программе нет app = Flask(__name__)' };
+    const [path, qs] = url.split('?');
+    const args = {};
+    (qs || '').split('&').filter(Boolean).forEach(p => { const [k, v] = p.split('='); args[decodeURIComponent(k)] = decodeURIComponent((v || '').replace(/\+/g, ' ')); });
+    for (const r of F.routes) {
+      const names = [];
+      const re = new RegExp('^' + r.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/<(?:(int|string):)?(\w+)>/g, (m, type, n) => { names.push([n, type]); return type === 'int' ? '(\\d+)' : '([^/]+)'; }) + '$');
+      const m = re.exec(path);
+      if (!m) continue;
+      const kw = {};
+      names.forEach(([n, type], k) => { kw[n] = type === 'int' ? +m[k + 1] : decodeURIComponent(m[k + 1]); });
+      F.request = { path, args, method: 'GET' };
+      ctx.steps = 0;
+      try {
+        const res = r.fn.fn([], kw, ctx);
+        if (res && res.pyType === 'Redirect') return flaskRequest(ctx, res.to);
+        return { status: 200, body: res === null ? '' : str(res, ctx) };
+      } catch (e) {
+        return { status: 500, body: 'Ошибка на сервере: ' + (e.message || e) };
+      } finally { F.request = null; }
+    }
+    return { status: 404, body: 'Страница ' + path + ' не найдена (404)' };
+  }
+
+  // ---------------------------------------------------------------- sqlite3 на учебном SQL (js/sql.js)
+  function sqliteModule(ctx) {
+    if (typeof SQL === 'undefined') throw fail(ctx, 'база данных недоступна');
+    if (!ctx.sqlite) ctx.sqlite = {};
+    const fromSql = v => (v === null || v === undefined ? null : typeof v === 'number' ? (Number.isInteger(v) ? v : new PyFloat(v)) : v);
+    const lit = (v, cx) => {
+      if (v === null) return 'NULL';
+      if (isNum(v)) return String(numVal(v));
+      if (typeof v === 'string') return "'" + v.replace(/'/g, "''") + "'";
+      throw fail(cx, 'в запрос можно подставлять числа, строки и None', 'TypeError');
+    };
+    // ? в запросе заменяем значениями — безопасно, как параметризованный запрос
+    const bind = (q, params, cx) => {
+      const vals = params === undefined ? [] : Array.from(seqOf(params, cx));
+      let k = 0;
+      const out = q.replace(/'(?:[^']|'')*'|\?/g, m => (m === '?' ? (k < vals.length ? lit(vals[k++], cx) : (() => { throw fail(cx, 'в запросе больше знаков ?, чем значений', 'TypeError'); })()) : m));
+      if (k !== vals.length) throw fail(cx, 'значений больше, чем знаков ? в запросе', 'TypeError');
+      return out;
+    };
+    function cursor(db) {
+      const cur = { pyType: 'Cursor', rows: [], pos: 0, lastrowid: null, pyRepr: () => '<Cursor>' };
+      const exec = (q, params, cx) => {
+        let res;
+        try { res = SQL.run(bind(str(q), params, cx), db); } catch (e) { throw fail(cx, 'SQL: ' + e.message, 'OperationalError'); }
+        cur.rows = res.rows ? res.rows.map(r => new PyTuple(r.map(fromSql))) : [];
+        cur.pos = 0;
+        if (res.lastId !== undefined) cur.lastrowid = res.lastId;
+        return cur;
+      };
+      cur.exec = exec;
+      cur.getattr = name => {
+        switch (name) {
+          case 'execute': return B('execute', (args, kw, cx) => exec(args[0], args[1], cx));
+          case 'executemany': return B('executemany', (args, kw, cx) => { Array.from(seqOf(args[1], cx)).forEach(p => exec(args[0], p, cx)); return cur; });
+          case 'fetchall': return B('fetchall', () => { const r = cur.rows.slice(cur.pos); cur.pos = cur.rows.length; return r; });
+          case 'fetchone': return B('fetchone', () => (cur.pos < cur.rows.length ? cur.rows[cur.pos++] : null));
+          case 'lastrowid': return cur.lastrowid;
+          case 'close': return B('close', () => null);
+        }
+        return undefined;
+      };
+      cur.pyIter = () => { const r = cur.rows.slice(cur.pos); cur.pos = cur.rows.length; return r; };
+      return cur;
+    }
+    const connect = B('connect', (args, kw, cx) => {
+      const name = str(args[0] || ':memory:');
+      const db = name === ':memory:' ? {} : (cx.sqlite[name] = cx.sqlite[name] || {});
+      const conn = {
+        pyType: 'Connection', pyRepr: () => '<Connection>',
+        getattr(n) {
+          switch (n) {
+            case 'cursor': return B('cursor', () => cursor(db));
+            case 'execute': return B('execute', (a, k, c) => cursor(db).exec(a[0], a[1], c));
+            case 'commit': case 'close': case 'rollback': return B(n, () => null);
+          }
+          return undefined;
+        }
+      };
+      return conn;
+    });
+    return new PyModule('sqlite3', { connect });
+  }
+
   const MODULES = {
     math: new PyModule('math', MATH), random: new PyModule('random', RANDOM),
     datetime: new PyModule('datetime', { date: dateF, datetime: datetimeF, timedelta: timedeltaF })
@@ -2581,6 +2822,8 @@
     if (name === 'turtle' && ctx.builtins.forward) return turtleModule(ctx);
     if (name === 'turtle') throw fail(ctx, 'модуль turtle рисует в окне «черепашки» — запустите программу в игре «Черепашка» или в примере урока с рисунком');
     if (name === 'tkinter') return tkModule(ctx);
+    if (name === 'flask') return flaskModule(ctx);
+    if (name === 'sqlite3') return sqliteModule(ctx);
     if (!MODULES[name]) throw fail(ctx, 'модуль ' + name + ' в тренажёре недоступен — есть math, random, datetime, turtle и tkinter');
     return MODULES[name];
   }
@@ -2646,7 +2889,7 @@
   }
 
   root.Py = {
-    run, steps, evalExpr, check, parse, tokenize,
+    run, steps, evalExpr, check, parse, tokenize, flaskRequest,
     repr, str, truthy, typeName, toJS, fromJS,
     PyError, PyFloat, PyTuple, PyRange, PyDict, PySet, PyClass, PyObject,
     // сравнить выводы без учёта пробелов в конце строк и пустых строк в конце

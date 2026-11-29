@@ -161,6 +161,8 @@ const SQL = (function () {
       stmt = { k: 'delete', table, where };
     } else if (isKw('CREATE')) {
       next(); kw('TABLE', 'нужно CREATE TABLE имя (...)');
+      let ifNot = false;
+      if (peek().t === 'id' && peek().v.toUpperCase() === 'IF') { next(); kw('NOT', 'нужно IF NOT EXISTS'); const e = next(); if (!e.v || e.v.toUpperCase() !== 'EXISTS') throw err('нужно IF NOT EXISTS'); ifNot = true; }
       const table = ident('таблицы');
       op('(');
       const cols = [];
@@ -174,7 +176,7 @@ const SQL = (function () {
         cols.push(c);
       } while (isOp(','));
       op(')');
-      stmt = { k: 'create', table, cols };
+      stmt = { k: 'create', table, cols, ifNot };
     } else throw err('запрос начинается с SELECT, INSERT, UPDATE, DELETE или CREATE, а не с «' + (first.v || '') + '»');
     if (isOp(';')) next();
     if (peek().t !== 'eof') throw err('лишнее в конце запроса: «' + peek().v + '»');
@@ -238,20 +240,24 @@ const SQL = (function () {
   function run(q, db) {
     const s = parse(q);
     if (s.k === 'create') {
-      if (Object.keys(db).some(x => x.toLowerCase() === s.table.toLowerCase())) throw err('таблица ' + s.table + ' уже есть');
+      if (Object.keys(db).some(x => x.toLowerCase() === s.table.toLowerCase())) { if (s.ifNot) return { changed: 0 }; throw err('таблица ' + s.table + ' уже есть'); }
       db[s.table] = { cols: s.cols, rows: [] };
       return { changed: 0 };
     }
     const t = tableOf(db, s.table);
     if (s.k === 'insert') {
       const idx = s.cols ? s.cols.map(c => colIdx(t, c)) : t.cols.map((_, i) => i);
+      let lastId;
       s.rows.forEach(r => {
         if (r.length !== idx.length) throw err('в VALUES ' + r.length + ' значений, а столбцов ' + idx.length);
         const row = t.cols.map(() => null);
         r.forEach((e, i) => { row[idx[i]] = ev(e, t, row); });
+        // id без значения нумеруется сам, как INTEGER PRIMARY KEY
+        if (t.cols[0].toLowerCase() === 'id' && row[0] === null) row[0] = t.rows.reduce((m, x) => Math.max(m, typeof x[0] === 'number' ? x[0] : 0), 0) + 1;
+        lastId = row[0];
         t.rows.push(row);
       });
-      return { changed: s.rows.length };
+      return { changed: s.rows.length, lastId };
     }
     if (s.k === 'update') {
       const idx = s.sets.map(([c]) => colIdx(t, c));

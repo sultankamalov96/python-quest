@@ -39,7 +39,7 @@ const Course = (function () {
     m.control.from.forEach(n => {
       const o = lesson(L.g, n);
       if (!o || !o.m || o.m.control) return;
-      (o.m.tasks || []).forEach(t => (['code', 'html', 'js', 'turtle', 'sql', 'tk'].includes(t.type) ? codes : pool).push(t));
+      (o.m.tasks || []).forEach(t => (['code', 'html', 'js', 'turtle', 'sql', 'tk', 'sheet', 'flask'].includes(t.type) ? codes : pool).push(t));
     });
     const per = m.control.count || 8, v = [[], []];
     pool.forEach((t, i) => { if (v[i % 2].length < per) v[i % 2].push(t); });
@@ -254,6 +254,134 @@ const Course = (function () {
     return win;
   }
 
+  // ---------------------------------------------------------------- электронная таблица (Excel) и сайт на Flask
+  const cellsOf = grid => Sheet.fromRows(grid);
+  // лист на странице: клик по ячейке показывает формулу, её можно изменить (Enter)
+  function sheetView(sheet, opts) {
+    opts = opts || {};
+    const wrap = h('div', { class: 'co-sheet' });
+    const refs = Object.keys(sheet.raw).concat(opts.extra || []).map(Sheet.parseRef).filter(Boolean);
+    const maxR = Math.max(opts.rows || 0, ...refs.map(x => x.r)), maxC = Math.max(opts.cols || 0, ...refs.map(x => x.c));
+    const bar = h('input', { class: 'input co-sheet-bar', spellcheck: 'false', placeholder: t('co.sheetBar'), 'aria-label': t('co.sheetBar'), readonly: opts.readonly || null });
+    const name = h('b', { class: 'co-sheet-name' }, 'A1');
+    let cur = 'A1';
+    const table = h('table', { class: 'co-sheet-grid' });
+    const draw = () => {
+      table.innerHTML = '';
+      table.append(h('tr', null, h('th'), Array.from({ length: maxC }, (_, c) => h('th', null, Sheet.colName(c + 1)))));
+      for (let r = 1; r <= maxR; r++) {
+        table.append(h('tr', null, h('th', null, r), Array.from({ length: maxC }, (_, c) => {
+          const ref = Sheet.refName(c + 1, r), raw = sheet.get(ref);
+          const isF = typeof raw === 'string' && raw.startsWith('=');
+          const v = sheet.value(ref);
+          return h('td', {
+            class: (isF ? 'f' : '') + (ref === cur ? ' cur' : '') + ((opts.mark || []).includes(ref) ? ' mark' : '') + (Sheet.isErr(v) ? ' err' : '') + (typeof v === 'number' ? ' num' : ''),
+            title: isF ? raw : null, onclick: () => { cur = ref; name.textContent = ref; bar.value = raw === undefined ? '' : String(raw); draw(); if (!opts.readonly) bar.focus(); }
+          }, sheet.display(ref));
+        })));
+      }
+      if (chartBox) { chartBox.innerHTML = ''; chartBox.append(chart(sheet, opts.chart)); }
+    };
+    bar.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || opts.readonly) return;
+      sheet.set(cur, bar.value.trim() === '' ? undefined : bar.value.trim());
+      if (opts.onChange) opts.onChange();
+      draw();
+    });
+    const chartBox = opts.chart ? h('div', { class: 'co-chart' }) : null;
+    wrap.append(h('div', { class: 'co-sheet-top' }, name, h('span', { class: 'muted' }, 'fx'), bar), h('div', { class: 'co-sheet-scroll' }, table), chartBox);
+    draw();
+    wrap.redraw = draw;
+    return wrap;
+  }
+  // диаграмма по диапазонам листа: столбчатая, линейная, круговая
+  function chart(sheet, c) {
+    const labels = sheet.range(...c.labels.split(':')).map(r => sheet.display(r));
+    const vals = sheet.range(...c.values.split(':')).map(r => { const v = sheet.value(r); return typeof v === 'number' ? v : 0; });
+    const max = Math.max(1, ...vals.map(Math.abs));
+    const COLORS = ['#6366f1', '#f59e0b', '#10b981', '#ef4444', '#06b6d4', '#a855f7', '#84cc16', '#ec4899'];
+    const box = h('figure', { class: 'co-chart-fig' }, c.title ? h('figcaption', null, c.title) : null);
+    if (c.type === 'pie') {
+      const total = vals.reduce((a, b) => a + Math.max(0, b), 0) || 1;
+      let acc = 0;
+      const stops = vals.map((v, i) => { const a = acc; acc += Math.max(0, v) / total * 360; return COLORS[i % 8] + ' ' + a + 'deg ' + acc + 'deg'; });
+      box.append(h('div', { class: 'co-pie', style: { background: 'conic-gradient(' + stops.join(', ') + ')' }, role: 'img', 'aria-label': c.title || 'круговая диаграмма' }),
+        h('ul', { class: 'co-legend' }, labels.map((l, i) => h('li', null, h('span', { style: { background: COLORS[i % 8] } }), l + ' — ' + Math.round(vals[i] / total * 100) + '%'))));
+    } else if (c.type === 'line') {
+      const W = 320, H = 140, n = vals.length;
+      const pts = vals.map((v, i) => [20 + i * (W - 40) / Math.max(1, n - 1), H - 20 - v / max * (H - 40)]);
+      box.innerHTML += '<svg viewBox="0 0 ' + W + ' ' + H + '" class="co-line-chart" role="img"><polyline fill="none" stroke="#6366f1" stroke-width="3" points="' + pts.map(p => p.join(',')).join(' ') + '"/>' +
+        pts.map((p, i) => '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="4" fill="#6366f1"/><text x="' + p[0] + '" y="' + (H - 4) + '" font-size="10" text-anchor="middle" fill="currentColor">' + Highlight.esc(labels[i]) + '</text><text x="' + p[0] + '" y="' + (p[1] - 8) + '" font-size="10" text-anchor="middle" fill="currentColor">' + vals[i] + '</text>').join('') + '</svg>';
+    } else {
+      box.append(h('div', { class: 'co-bars' }, vals.map((v, i) => h('div', { class: 'co-bar-col' },
+        h('span', { class: 'co-bar-val' }, Number.isInteger(v) ? v : v.toFixed(1)),
+        h('span', { class: 'co-bar', style: { height: Math.max(2, v / max * 120) + 'px', background: COLORS[i % 8] } }),
+        h('span', { class: 'co-bar-lab' }, labels[i])))));
+    }
+    return box;
+  }
+  // проверка формулы: значения в ячейке (и при копировании — во всём диапазоне) совпадают с эталоном
+  function checkSheet(tk, formula) {
+    formula = String(formula || '').trim();
+    if (!formula.startsWith('=')) return { ok: false, msg: t_('co.sheetEq') };
+    for (const [re, msg] of tk.must || []) if (!new RegExp(re, 'i').test(formula)) return { ok: false, msg };
+    const base = Sheet.parseRef(tk.cell);
+    const targets = tk.fill ? Sheet.create({}).range(...tk.fill.split(':')) : [tk.cell];
+    const mine = Sheet.create(cellsOf(tk.grid)), ref = Sheet.create(cellsOf(tk.grid));
+    targets.forEach(cell => {
+      const p = Sheet.parseRef(cell), dr = p.r - base.r, dc = p.c - base.c;
+      mine.set(cell, Sheet.shift(formula, dr, dc));
+      ref.set(cell, Sheet.shift(tk.solution, dr, dc));
+    });
+    for (const cell of targets) {
+      const a = mine.value(cell), b = ref.value(cell);
+      if (Sheet.isErr(a)) return { ok: false, msg: t_('co.sheetErr', { c: cell, e: a.err }), sheet: mine };
+      const same = typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-9 : String(a).toLowerCase() === String(b).toLowerCase();
+      if (!same) return { ok: false, msg: t_('co.sheetDiff', { c: cell, g: mine.display(cell), w: ref.display(cell) }), sheet: mine };
+    }
+    return { ok: true, sheet: mine };
+  }
+
+  // Flask: запуск программы и запросы к страницам
+  const stripTags = s => String(s).replace(/<[^>]*>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  function checkFlask(tk, code) {
+    for (const [re, msg] of tk.must || []) if (!new RegExp(re).test(code)) return { ok: false, msg };
+    const r = Py.run(code, { maxSteps: STEPS });
+    if (!r.ok) return { ok: false, msg: t_('co.err', { e: r.error }) };
+    if (!r.ctx.flask || !r.ctx.flask.routes.length) return { ok: false, msg: t_('co.flaskNoRoutes') };
+    for (const ex of tk.tests) {
+      const res = Py.flaskRequest(r.ctx, ex.path);
+      const text = stripTags(res.body);
+      if (res.status !== 200 || !text.includes(ex.want)) return { ok: false, msg: t_('co.flaskWant', { p: ex.path, w: ex.want, g: text.slice(0, 120) || '—' }) };
+    }
+    return { ok: true };
+  }
+  // мини-браузер: адресная строка, ссылки и формы GET внутри страницы работают
+  function flaskBrowser(ctx, start) {
+    const addr = h('input', { class: 'input co-br-addr', value: start || '/', spellcheck: 'false', 'aria-label': t('co.flaskAddr') });
+    const frame = h('iframe', { class: 'co-br-frame', title: t('co.flaskPage') });
+    const status = h('span', { class: 'co-br-status' });
+    const routes = h('div', { class: 'co-br-routes' }, (ctx.flask.routes || []).map(r => h('button', { class: 'chip', onclick: () => open(r.path.replace(/<(?:int:)?(\w+)>/g, (m, n) => (m.startsWith('<int') ? '1' : n))) }, r.path)));
+    const hook = '<script>document.addEventListener("click",e=>{const a=e.target.closest("a");if(a&&a.getAttribute("href")&&a.getAttribute("href").startsWith("/")){e.preventDefault();parent.postMessage({flask:a.getAttribute("href")},"*")}});' +
+      'document.addEventListener("submit",e=>{e.preventDefault();const f=e.target;const q=new URLSearchParams(new FormData(f)).toString();parent.postMessage({flask:(f.getAttribute("action")||location.pathname||"/")+"?"+q},"*")});<\/script>';
+    function open(url) {
+      try { addr.value = decodeURIComponent(url.replace(/\+/g, ' ')); } catch (e) { addr.value = url; }
+      const res = Py.flaskRequest(ctx, encodeURI(addr.value) === url ? url : (() => { try { return decodeURIComponent(url) === addr.value ? url : url; } catch (e) { return url; } })());
+      status.textContent = res.status === 200 ? '200 OK' : res.status + '';
+      status.className = 'co-br-status' + (res.status === 200 ? '' : ' bad');
+      frame.srcdoc = '<!doctype html><meta charset="utf-8"><style>body{font:15px system-ui;margin:12px;color:#111;background:#fff}</style>' + (/<[a-z]/i.test(res.body) ? res.body : '<pre style="white-space:pre-wrap">' + res.body.replace(/</g, '&lt;') + '</pre>') + hook;
+    }
+    const onMsg = e => { if (e.source === frame.contentWindow && e.data && e.data.flask) open(e.data.flask); };
+    window.addEventListener('message', onMsg);
+    App.onLeave(() => window.removeEventListener('message', onMsg));
+    addr.addEventListener('keydown', e => { if (e.key === 'Enter') open(addr.value.trim() || '/'); });
+    const box = h('div', { class: 'co-br' },
+      h('div', { class: 'co-br-top' }, h('span', { class: 'co-br-dots' }, '● ● ●'), h('span', { class: 'muted small' }, 'http://127.0.0.1:5000'), addr, h('button', { class: 'btn small', onclick: () => open(addr.value.trim() || '/') }, '→'), status),
+      frame, h('div', { class: 'co-br-foot' }, h('span', { class: 'muted small' }, t('co.flaskRoutes') + ' '), routes));
+    open(start || '/');
+    return box;
+  }
+
   // ---------------------------------------------------------------- отрисовка заданий
   const mix = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const codeBlock = (code, lang) => (lang && lang !== 'python' && lang !== 'pyshow'
@@ -263,7 +391,7 @@ const Course = (function () {
   // уровни заданий: 🟢 разминка, 🟡 тренировка, 🔴 испытание; очки за уровень
   const PTS = { 1: 5, 2: 10, 3: 15 };
   const LV_ICON = { 1: '🟢', 2: '🟡', 3: '🔴' };
-  const PROG = ['code', 'html', 'js', 'turtle', 'sql', 'tk'];
+  const PROG = ['code', 'html', 'js', 'turtle', 'sql', 'tk', 'sheet', 'flask'];
   const lvlOf = tk => tk.lvl || (PROG.includes(tk.type) ? 2 : 1);
 
   function taskNode(tk, i, st, onDone, num) {
@@ -372,6 +500,36 @@ const Course = (function () {
           tk.type === 'js' ? h('button', { class: 'btn', onclick: runJsOut }, '▶ ' + t('co.run')) : null,
           h('button', { class: 'btn primary', onclick: check }, '✔ ' + t('co.check')),
           App.teacher && tk.solution ? h('button', { class: 'btn small ghost', onclick: () => { ta.value = tk.solution; st.code[i] = ta.value; preview(); } }, '👁 ' + t('co.solution')) : null));
+    }
+    if (tk.type === 'sheet') {
+      const sh = Sheet.create(cellsOf(tk.grid));
+      const targets = tk.fill ? sh.range(...tk.fill.split(':')) : [tk.cell];
+      const holder = h('div');
+      const draw = s => { holder.innerHTML = ''; holder.append(sheetView(s, { readonly: true, mark: targets, extra: targets, chart: tk.chart })); };
+      draw(sh);
+      const inp = h('input', { class: 'input co-input co-formula', spellcheck: 'false', placeholder: '=…', 'aria-label': t('co.sheetFormula', { c: tk.cell }) });
+      inp.value = st.code[i] !== undefined ? st.code[i] : '';
+      inp.addEventListener('input', () => { st.code[i] = inp.value; Progress.save(); });
+      const check = () => { const r = checkSheet(tk, inp.value); if (r.sheet) draw(r.sheet); r.ok ? ok() : bad(r.msg); };
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
+      add(box, holder, h('div', { class: 'row co-row' }, h('b', null, tk.cell + (tk.fill ? ' (' + t('co.sheetFill', { r: tk.fill }) + ')' : '') + ':'), inp, h('button', { class: 'btn primary', onclick: check }, t('co.check')),
+        App.teacher ? h('button', { class: 'btn small ghost', onclick: () => { inp.value = tk.solution; } }, '👁 ' + t('co.solution')) : null));
+    }
+    if (tk.type === 'flask') {
+      const edHost = h('div', { class: 'co-editor' });
+      add(box, edHost);
+      const ed = Editor.create(edHost, { value: st.code[i] !== undefined ? st.code[i] : (tk.starter || ''), onChange(v) { st.code[i] = v; Progress.save(); } });
+      if (tk.tests[0]) add(box, h('p', { class: 'muted small' }, t('co.flaskCheck', { p: tk.tests.map(x => x.path).join(', ') })));
+      const view = h('div', { class: 'co-run-view' }), out = h('pre', { class: 'co-out' });
+      const run = () => {
+        view.innerHTML = ''; out.className = 'co-out'; out.textContent = '';
+        const r = Py.run(ed.getValue(), { maxSteps: STEPS });
+        if (!r.ok) { out.className = 'co-out bad'; out.textContent = '⚠ ' + r.error; return; }
+        if (r.ctx.flask && r.ctx.flask.routes.length) view.append(flaskBrowser(r.ctx, tk.tests[0] ? tk.tests[0].path : '/'));
+        else out.textContent = t('co.flaskNoRoutes');
+      };
+      add(box, h('div', { class: 'row wrap' }, h('button', { class: 'btn', onclick: run }, '▶ ' + t('co.flaskRun')), h('button', { class: 'btn primary', onclick: () => { const r = checkFlask(tk, ed.getValue()); run(); r.ok ? ok() : bad(r.msg); } }, '✔ ' + t('co.check')),
+        App.teacher && tk.solution ? h('button', { class: 'btn small ghost', onclick: () => ed.setValue(tk.solution) }, '👁 ' + t('co.solution')) : null), view, out);
     }
     if (tk.type === 'turtle' || tk.type === 'tk' || tk.type === 'sql') {
       let get;
@@ -517,6 +675,27 @@ const Course = (function () {
     const box = h('div', { class: 'co-run' + (opts.fixed ? ' fixed' : '') });
     if (lang === 'text' || lang === 'css') { add(box, h('pre', { class: 'co-src' }, code)); return box; }
     if (lang === 'pyshow') { add(box, codeBlock(code)); return box; }
+    if (lang === 'sheet') {
+      const sh = Sheet.create(cellsOf(opts.grid || []));
+      add(box, h('p', { class: 'muted small' }, t('co.sheetHint')), sheetView(sh, { chart: opts.chart, cols: opts.cols, rows: opts.rows }));
+      return box;
+    }
+    if (lang === 'flask') {
+      let get = () => code;
+      if (opts.fixed) add(box, codeBlock(code));
+      else { const host = h('div', { class: 'co-mini' }); add(box, host); const ed = Editor.create(host, { value: code }); get = () => ed.getValue(); }
+      const view = h('div', { class: 'co-run-view' }), out = h('pre', { class: 'co-out' });
+      const run = () => {
+        view.innerHTML = ''; out.className = 'co-out'; out.textContent = '';
+        const r = Py.run(get(), { maxSteps: STEPS });
+        if (!r.ok) { out.className = 'co-out bad'; out.textContent = '⚠ ' + r.error; return; }
+        if (!r.ctx.flask || !r.ctx.flask.routes.length) { out.textContent = (r.output || '') + t('co.flaskNoRoutes'); return; }
+        out.textContent = r.output;
+        view.append(flaskBrowser(r.ctx, opts.path || '/'));
+      };
+      add(box, h('div', { class: 'row wrap' }, h('button', { class: 'btn small' + (opts.fixed ? '' : ' primary'), onclick: run }, '▶ ' + t('co.flaskRun'))), view, out);
+      return box;
+    }
     if (lang === 'turtle' || lang === 'tk' || lang === 'sql') {
       let get = () => code;
       if (opts.fixed) add(box, codeBlock(code, lang === 'sql' ? 'sql' : null));
@@ -601,7 +780,7 @@ const Course = (function () {
         h('div', null, h('span', { class: 'co-step-n' }, t('co.step', { n: k + 1 })), h('h3', null, sp.title))),
       sp.text ? h('div', { class: 'co-step-text', html: rich(sp.text) }) : null,
       sp.files ? h('div', { class: 'co-files' }, Object.entries(sp.files).map(([n, c]) => h('div', null, h('b', null, '📄 ' + n), h('pre', { class: 'co-src' }, c)))) : null,
-      sp.code ? runner(sp.code, sp.lang, sp.inputs, { ask: sp.ask, files: sp.files, tables: sp.tables }) : null);
+      sp.code || sp.grid ? runner(sp.code || '', sp.grid ? 'sheet' : sp.lang, sp.inputs, { ask: sp.ask, files: sp.files, tables: sp.tables, grid: sp.grid, chart: sp.chart, path: sp.path, cols: sp.cols, rows: sp.rows }) : null);
   }
 
   function mistakeNode(m) {
@@ -892,5 +1071,5 @@ const Course = (function () {
   const totalCount = () => GRADES.reduce((s, g) => s + COURSE[g].lessons.length, 0);
   const readyCount = () => GRADES.reduce((s, g) => s + lessonsOf(g).filter(ready).length, 0);
   const points = () => Object.values(Progress.state.course || {}).reduce((a, x) => a + (x.pts || 0), 0);
-  return { checkTurtle, checkSql, checkTk, runSql, points, starsOf, lvlOf, blitz, totalCount, readyCount, index, grade, page, game, printCard, lesson, lessonsOf, variants, checkCode, checkInput, checkHTML, checkJS, runJS, normOut, GRADES };
+  return { checkSheet, checkFlask, checkTurtle, checkSql, checkTk, runSql, points, starsOf, lvlOf, blitz, totalCount, readyCount, index, grade, page, game, printCard, lesson, lessonsOf, variants, checkCode, checkInput, checkHTML, checkJS, runJS, normOut, GRADES };
 })();

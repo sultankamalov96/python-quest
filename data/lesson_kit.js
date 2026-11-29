@@ -1,6 +1,6 @@
 /* Конструктор заданий для уроков (data/lessons*.js). LK.C — выбор, LK.O — «что выведет», LK.I — короткий ответ,
    LK.M — пары, LK.R — порядок строк, LK.P — программа Python (tests: [[ввод, вывод], …]), LK.W — HTML/CSS,
-   LK.J — функция JavaScript, LK.JO — «что выведет JS», LK.T — рисунок черепашкой, LK.S — запрос SQL, LK.K — окно tkinter.
+   LK.J — функция JavaScript, LK.JO — «что выведет JS», LK.T — рисунок черепашкой, LK.S — запрос SQL, LK.K — окно tkinter, LK.X — формула в таблице, LK.F — сайт на Flask.
    В extra можно передать hints (подсказки по шагам), lvl: 3 (испытание), must, starter, files. */
 const LK = (function () {
   const ex = (inp, out, more) => Object.assign({ in: inp === '' ? [] : String(inp).split('\n'), out }, more || {});
@@ -18,6 +18,10 @@ const LK = (function () {
     T: (q, solution, extra) => Object.assign({ type: 'turtle', q, solution, starter: 'import turtle\nt = turtle.Turtle()\n' }, extra || {}),
     S: (q, tables, solution, extra) => Object.assign({ type: 'sql', q, tables, solution, starter: '' }, extra || {}),
     K: (q, starter, tests, solution, extra) => Object.assign({ type: 'tk', q, starter, tests, solution }, extra || {}),
+    // формула в электронной таблице: grid — строки таблицы, cell — куда писать, fill — диапазон копирования (необязательно)
+    X: (q, grid, cell, solution, extra) => Object.assign({ type: 'sheet', q, grid, cell, solution }, extra || {}),
+    // сайт на Flask: tests — [{ path: '/', want: 'текст на странице' }]
+    F: (q, starter, tests, solution, extra) => Object.assign({ type: 'flask', q, starter, tests, solution }, extra || {}),
     // контрольная: два варианта из заданий перечисленных уроков
     control: (from, about, count) => ({ control: { from, count: count || 8 }, intro: about, criteria: ['**5** — 90% заданий и больше', '**4** — 70–89%', '**3** — 50–69%', '**2** — меньше 50%'] }),
     page: (css, body) => '<!DOCTYPE html>\n<html>\n<head>\n<style>\n' + css + '\n</style>\n</head>\n<body>\n' + body + '\n</body>\n</html>'
