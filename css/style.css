@@ -1749,3 +1749,32 @@ span.bt-lamp { cursor: default; }
 .cr-node:focus-visible circle { stroke: var(--accent); stroke-width: 6; }
 .cr-icon { font-size: 20px; text-anchor: middle; }
 .cr-sum { font-size: 18px; font-weight: 700; margin: 0; }
+/* уроки: черепашка, SQL, окно tkinter, файлы */
+.co-turtle { width: 100%; max-width: 480px; height: auto; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.co-run-view { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.co-run-view:empty { display: none; }
+.co-sql-wrap { overflow-x: auto; max-width: 100%; }
+.co-sql { border-collapse: collapse; font: 14px var(--mono); }
+.co-sql th, .co-sql td { border: 1px solid var(--line); padding: 4px 10px; text-align: left; white-space: nowrap; }
+.co-sql th { background: var(--bg2); }
+.co-sql-db { display: flex; flex-wrap: wrap; gap: 14px; margin: 6px 0; }
+.co-sql-tables summary { cursor: pointer; font-weight: 600; margin: 6px 0; }
+.co-sql-msg { font-weight: 700; color: var(--ok); margin: 0; }
+.co-files { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 6px; }
+.co-files pre { margin: 4px 0 0; }
+.co-tk { max-width: 420px; border: 1px solid #94a3b8; border-radius: 8px; overflow: hidden; background: #f1f5f9; color: #111; box-shadow: var(--shadow); }
+.co-tk-title { display: flex; justify-content: space-between; padding: 6px 10px; background: #e2e8f0; font: 600 13px var(--font); }
+.co-tk-dots { color: #64748b; letter-spacing: 4px; }
+.co-tk-body { padding: 12px; display: flex; flex-direction: column; gap: 6px; min-height: 60px; }
+.co-tk-pack { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.co-tk-pack:has(> .side) { flex-direction: row; flex-wrap: wrap; justify-content: center; }
+.co-tk-grid { display: grid; gap: 6px 10px; align-items: center; }
+.co-tk-label { font: 15px var(--font); padding: 2px 4px; }
+.co-tk-btn { font: 14px var(--font); padding: 5px 14px; border: 1px solid #94a3b8; border-radius: 4px; background: #fff; cursor: pointer; }
+.co-tk-btn:active { background: #e2e8f0; }
+.co-tk-entry { font: 14px var(--font); padding: 4px 6px; border: 1px solid #94a3b8; border-radius: 3px; background: #fff; color: #111; min-width: 0; }
+.co-tk-frame { display: flex; flex-direction: column; gap: 4px; padding: 4px; }
+.co-tk-msg { margin-top: 6px; padding: 8px 10px; border-radius: 6px; background: #fff; border: 1px solid #94a3b8; font: 14px var(--font); }
+.co-sql-db > div { min-width: 0; max-width: 100%; }
+.co-sql-tables, .co-run, .co-run-view, .co-step, .co-mis { max-width: 100%; }
+.co-sql-tables { min-width: 0; overflow: hidden; }

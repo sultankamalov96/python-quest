@@ -26,42 +26,48 @@
 <div id="total" class="summary"></div>
 <div id="out"></div>
 
-<script src="data/config.js?v=20261129c"></script>
-<script src="js/i18n.js?v=20261129c"></script>
-<script src="data/tasks.js?v=20261129c"></script>
-<script src="data/levels.js?v=20261129c"></script>
-<script src="data/levels_fun.js?v=20261129c"></script>
-<script src="data/quiz.js?v=20261129c"></script>
-<script src="data/exams.js?v=20261129c"></script>
-<script src="data/exams_dart.js?v=20261129c"></script>
-<script src="data/course.js?v=20261129c"></script>
-<script src="data/lessons.js?v=20261129c"></script>
-<script src="data/explain.js?v=20261129c"></script>
-<script src="js/course.js?v=20261129c"></script>
-<script src="js/engine.js?v=20261129c"></script>
-<script src="js/pictures.js?v=20261129c"></script>
-<script src="js/flowchart.js?v=20261129c"></script>
-<script src="js/games/robot.js?v=20261129c"></script>
-<script src="js/games/mouse.js?v=20261129c"></script>
-<script src="js/games/keyboard.js?v=20261129c"></script>
-<script src="js/games/hotkeys.js?v=20261129c"></script>
-<script src="js/games/truefalse.js?v=20261129c"></script>
-<script src="js/games/count.js?v=20261129c"></script>
-<script src="js/games/turtle.js?v=20261129c"></script>
-<script src="js/games/tracer.js?v=20261129c"></script>
-<script src="js/games/memory.js?v=20261129c"></script>
-<script src="js/games/quiz.js?v=20261129c"></script>
-<script src="js/games/duel.js?v=20261129c"></script>
-<script src="js/games/minesweeper.js?v=20261129c"></script>
-<script src="js/games/bazaar.js?v=20261129c"></script>
-<script src="js/games/bits.js?v=20261129c"></script>
-<script src="js/games/cipher.js?v=20261129c"></script>
-<script src="js/games/hanoi.js?v=20261129c"></script>
-<script src="js/games/typing.js?v=20261129c"></script>
-<script src="js/games/color.js?v=20261129c"></script>
-<script src="js/games/sorter.js?v=20261129c"></script>
-<script src="js/games/pattern.js?v=20261129c"></script>
-<script src="js/games/courier.js?v=20261129c"></script>
+<script src="data/config.js?v=20261129d"></script>
+<script src="js/i18n.js?v=20261129d"></script>
+<script src="data/tasks.js?v=20261129d"></script>
+<script src="data/levels.js?v=20261129d"></script>
+<script src="data/levels_fun.js?v=20261129d"></script>
+<script src="data/quiz.js?v=20261129d"></script>
+<script src="data/exams.js?v=20261129d"></script>
+<script src="data/exams_dart.js?v=20261129d"></script>
+<script src="data/course.js?v=20261129d"></script>
+<script src="data/lesson_kit.js?v=20261129d"></script>
+<script src="data/lessons.js?v=20261129d"></script>
+<script src="data/lessons_q3_7.js?v=20261129d"></script>
+<script src="data/lessons_q3_8.js?v=20261129d"></script>
+<script src="data/lessons_q3_9.js?v=20261129d"></script>
+<script src="data/lessons_q3_1011.js?v=20261129d"></script>
+<script src="data/explain.js?v=20261129d"></script>
+<script src="js/course.js?v=20261129d"></script>
+<script src="js/engine.js?v=20261129d"></script>
+<script src="js/sql.js?v=20261129d"></script>
+<script src="js/pictures.js?v=20261129d"></script>
+<script src="js/flowchart.js?v=20261129d"></script>
+<script src="js/games/robot.js?v=20261129d"></script>
+<script src="js/games/mouse.js?v=20261129d"></script>
+<script src="js/games/keyboard.js?v=20261129d"></script>
+<script src="js/games/hotkeys.js?v=20261129d"></script>
+<script src="js/games/truefalse.js?v=20261129d"></script>
+<script src="js/games/count.js?v=20261129d"></script>
+<script src="js/games/turtle.js?v=20261129d"></script>
+<script src="js/games/tracer.js?v=20261129d"></script>
+<script src="js/games/memory.js?v=20261129d"></script>
+<script src="js/games/quiz.js?v=20261129d"></script>
+<script src="js/games/duel.js?v=20261129d"></script>
+<script src="js/games/minesweeper.js?v=20261129d"></script>
+<script src="js/games/bazaar.js?v=20261129d"></script>
+<script src="js/games/bits.js?v=20261129d"></script>
+<script src="js/games/cipher.js?v=20261129d"></script>
+<script src="js/games/hanoi.js?v=20261129d"></script>
+<script src="js/games/typing.js?v=20261129d"></script>
+<script src="js/games/color.js?v=20261129d"></script>
+<script src="js/games/sorter.js?v=20261129d"></script>
+<script src="js/games/pattern.js?v=20261129d"></script>
+<script src="js/games/courier.js?v=20261129d"></script>
 <script>
 // ------------------------------------------------------------------ тесты интерпретатора
 // out — ожидаемый вывод (точно), err — подстрока ожидаемой ошибки
@@ -165,7 +171,7 @@ const ENGINE_TESTS = [
   { name: 'ошибка: int("abc")', code: 'x = int("abc")', err: "не может превратить 'abc'" },
   { name: 'ошибка: for по числу', code: 'for i in 10:\n    print(i)', err: 'range(10)' },
   { name: 'ошибка: && вместо and', code: 'x = 1\nif x > 0 && x < 5:\n    pass', err: 'вместо && пишут and' },
-  { name: 'ошибка: class не поддерживается', code: 'class A:\n    pass', err: 'не поддерживается' },
+    { name: 'ошибка: nonlocal не поддерживается', code: 'def f():\n    nonlocal x', err: 'не поддерживается' },
   // --- функции
   { name: 'def и return', code: 'def add(a, b):\n    return a + b\nprint(add(2, 3))', out: '5\n' },
   { name: 'функция без return возвращает None', code: 'def hi():\n    print("hi")\nx = hi()\nprint(x)', out: 'hi\nNone\n' },
@@ -210,6 +216,71 @@ const ENGINE_TESTS = [
   { name: 'divmod и isinstance', code: 'print(divmod(17, 5), isinstance(2.5, float), type(3) == int)', out: '(3, 2) True True\n' },
   { name: 'условное выражение', code: 'x = 5\nprint("да" if x > 3 else "нет")', out: 'да\n' },
   { name: 'list.copy не связывает списки', code: 'a = [1, 2]\nb = a.copy()\nb.append(3)\nprint(a, b)', out: '[1, 2] [1, 2, 3]\n' },
+  // --- словари, множества, кортежи, lambda, try/except, классы, файлы, datetime, format
+  { name: 'for … else', code: 'for i in range(3):\n    pass\nelse:\n    print("до конца", i)', out: 'до конца 2\n' },
+  { name: 'while … else с break', code: 'n = 0\nwhile n < 5:\n    n += 1\n    if n == 2:\n        break\nelse:\n    print("нет")\nprint(n)', out: '2\n' },
+  { name: 'генераторное выражение', code: 'print(sum(x * x for x in range(4)), max(len(w) for w in ["a", "abc"]))', out: '14 3\n' },
+  { name: 'split с ограничением', code: 'print("a b c".split(" ", 1), "1,2,3".split(",", 1))', out: "['a', 'b c'] ['1', '2,3']\n" },
+  { name: 'метод без вызова: key=d.get', code: 'd = {"a": 3, "b": 7}\nprint(max(d, key=d.get))\nf = "ош".upper\nprint(f())', out: 'b\nОШ\n' },
+  { name: 'ё сортируется после я (как в Python)', code: 'print(sorted(["ёж", "як", "аист"]))', out: "['аист', 'як', 'ёж']\n" },
+  {"name":"новое №1: d = {\"a\": 1, \"b\": 2}","code":"d = {\"a\": 1, \"b\": 2}\nd[\"c\"] = 3\nprint(d, len(d), d[\"b\"])","out":"{'a': 1, 'b': 2, 'c': 3} 3 2\n"},
+  {"name":"новое №2: d = {}","code":"d = {}\nfor w in \"a b a c a\".split():\n    d[w] = d.get(w, 0) + 1\nprint(d)","out":"{'a': 3, 'b': 1, 'c': 1}\n"},
+  {"name":"новое №3: d = {\"x\": 5, \"y\": 2}","code":"d = {\"x\": 5, \"y\": 2}\nfor k, v in d.items():\n    print(k, v)\nprint(list(d.keys()), list(d.values()))","out":"x 5\ny 2\n['x', 'y'] [5, 2]\n"},
+  {"name":"новое №4: d = {\"a\": 1}","code":"d = {\"a\": 1}\nprint(\"a\" in d, \"z\" in d)\ndel d[\"a\"]\nprint(d)","out":"True False\n{}\n"},
+  {"name":"новое №5: d = {1: \"one\"}","code":"d = {1: \"one\"}\nprint(d[2])","err":"нет ключа"},
+  {"name":"новое №6: print({x: x * x for x in range(4)})","code":"print({x: x * x for x in range(4)})","out":"{0: 0, 1: 1, 2: 4, 3: 9}\n"},
+  {"name":"новое №7: s = {3, 1, 2, 3}","code":"s = {3, 1, 2, 3}\ns.add(5)\nprint(len(s), 3 in s, sorted(s))","out":"4 True [1, 2, 3, 5]\n"},
+  {"name":"новое №8: a = {1, 2, 3}","code":"a = {1, 2, 3}\nb = {2, 3, 4}\nprint(sorted(a | b), sorted(a & b), sorted(a - b), sorted(a ^ b))","out":"[1, 2, 3, 4] [2, 3] [1] [1, 4]\n"},
+  {"name":"новое №9: print(set(), set([1,1,2]))","code":"print(set(), set([1,1,2]))","out":"set() {1, 2}\n"},
+  {"name":"новое №10: t = (1, 2, 3)","code":"t = (1, 2, 3)\nprint(t[0], len(t), t + (4,), t * 2, t.count(2))","out":"1 3 (1, 2, 3, 4) (1, 2, 3, 1, 2, 3) 1\n"},
+  {"name":"новое №11: t = (1, 2)","code":"t = (1, 2)\nt[0] = 5","err":"кортеж"},
+  {"name":"новое №12: p = [(\"Аня\", 5), (\"Бек\", 3), (\"Вика\", 4)","code":"p = [(\"Аня\", 5), (\"Бек\", 3), (\"Вика\", 4)]\nprint(sorted(p, key=lambda x: x[1]))\nprint(max(p, key=lambda x: x[1])[0])","out":"[('Бек', 3), ('Вика', 4), ('Аня', 5)]\nАня\n"},
+  {"name":"новое №13: print(sorted([\"bb\", \"a\", \"ccc\"], key=len","code":"print(sorted([\"bb\", \"a\", \"ccc\"], key=len, reverse=True))","out":"['ccc', 'bb', 'a']\n"},
+  {"name":"новое №14: f = lambda x, y: x + y","code":"f = lambda x, y: x + y\nprint(f(2, 3))","out":"5\n"},
+  {"name":"новое №15: try:","code":"try:\n    x = int(\"abc\")\nexcept ValueError:\n    print(\"не число\")","out":"не число\n"},
+  {"name":"новое №16: try:","code":"try:\n    print(1 / 0)\nexcept ZeroDivisionError as e:\n    print(\"ошибка\")\nelse:\n    print(\"нет\")\nfinally:\n    print(\"конец\")","out":"ошибка\nконец\n"},
+  {"name":"новое №17: try:","code":"try:\n    a = [1]\n    print(a[5])\nexcept (ValueError, IndexError):\n    print(\"поймал\")","out":"поймал\n"},
+  {"name":"новое №18: try:","code":"try:\n    x = 5\nexcept:\n    print(\"x\")\nelse:\n    print(\"ok\", x)","out":"ok 5\n"},
+  {"name":"новое №19: def age(n):","code":"def age(n):\n    if n < 0:\n        raise ValueError(\"Возраст не может быть отрицательным\")\n    return n\ntry:\n    age(-1)\nexcept ValueError as e:\n    print(\"Ошибка:\", e)","out":"Ошибка: Возраст не может быть отрицательным\n"},
+  {"name":"новое №20: raise ValueError(\"плохо\")","code":"raise ValueError(\"плохо\")","err":"ValueError: плохо"},
+  {"name":"новое №21: try:","code":"try:\n    d = {}\n    d[\"k\"]\nexcept LookupError:\n    print(\"lookup\")","out":"lookup\n"},
+  {"name":"новое №22: while True:","code":"while True:\n    try:\n        x = 1/0\n    except Exception:\n        pass","err":"шагов"},
+  {"name":"новое №23: class Dog:","code":"class Dog:\n    def __init__(self, name):\n        self.name = name\n    def bark(self):\n        return self.name + \": Гав!\"\nd = Dog(\"Шарик\")\nprint(d.bark())\nprint(d.name)","out":"Шарик: Гав!\nШарик\n"},
+  {"name":"новое №24: class A:","code":"class A:\n    count = 0\n    def __init__(self):\n        A.count += 1\nA(); A()\nprint(A.count)","out":"2\n"},
+  {"name":"новое №25: class Animal:","code":"class Animal:\n    def __init__(self, name):\n        self.name = name\n    def speak(self):\n        return \"...\"\n    def __str__(self):\n        return self.name + \" говорит \" + self.speak()\nclass Cat(Animal):\n    def speak(self):\n        return \"Мяу\"\nclass Cow(Animal):\n    def __init__(self, name, milk):\n        super().__init__(name)\n        self.milk = milk\n    def speak(self):\n        return \"Му\"\nfor a in [Cat(\"Мурка\"), Cow(\"Бурёнка\", 10)]:\n    print(a)\nprint(isinstance(Cow(\"x\", 1), Animal), isinstance(Cat(\"y\"), Cow))","out":"Мурка говорит Мяу\nБурёнка говорит Му\nTrue False\n"},
+  {"name":"новое №26: class Acc:","code":"class Acc:\n    def __init__(self):\n        self.__b = 100\n    def balance(self):\n        return self.__b\na = Acc()\nprint(a.balance())\nprint(a.__b)","err":"закрытый"},
+  {"name":"новое №27: class P:","code":"class P:\n    def __init__(self, x):\n        self.x = x\np = P(3)\np.x += 2\nprint(p.x, type(p) == P)","out":"5 True\n"},
+  {"name":"новое №28: class E(Exception):","code":"class E(Exception):\n    pass\ntry:\n    raise E(\"своя\")\nexcept E as e:\n    print(\"поймал\", e)","out":"поймал своя\n"},
+  {"name":"новое №29: class E(ValueError):","code":"class E(ValueError):\n    pass\ntry:\n    raise E(\"x\")\nexcept ValueError:\n    print(\"как ValueError\")","out":"как ValueError\n"},
+  {"name":"новое №30: print(\"{} + {} = {}\".format(2, 3, 5))","code":"print(\"{} + {} = {}\".format(2, 3, 5))\nprint(\"{0}{1}{0}\".format(\"a\", \"b\"))\nprint(\"{name}!\".format(name=\"Ош\"))\nprint(\"{:.2f}\".format(3.14159))","out":"2 + 3 = 5\naba\nОш!\n3.14\n"},
+  {"name":"новое №31: x = 1234567.891","code":"x = 1234567.891\nprint(f\"{x:,.2f}|{42:>6}|{42:<6}|{42:^6}|{7:03d}|{0.256:.1%}|{'ab':*^6}\")","out":"1,234,567.89|    42|42    |  42  |007|25.6%|**ab**\n"},
+  {"name":"новое №32: print(\"5\".zfill(3), \"ab\".ljust(4, \"-\"), ","code":"print(\"5\".zfill(3), \"ab\".ljust(4, \"-\"), \"ab\".rjust(4), \"Ab\".swapcase())","out":"005 ab--   ab aB\n"},
+  {"name":"новое №33: with open(\"a.txt\", \"w\") as f:","code":"with open(\"a.txt\", \"w\") as f:\n    f.write(\"один\\n\")\n    f.write(\"два\\n\")\nwith open(\"a.txt\") as f:\n    for line in f:\n        print(line.strip())","out":"один\nдва\n"},
+  {"name":"новое №34: f = open(\"nums.txt\")","code":"f = open(\"nums.txt\")\ns = 0\nfor line in f:\n    s += int(line)\nf.close()\nprint(s)","out":"60\n","files":{"nums.txt":"10\n20\n30\n"}},
+  {"name":"новое №35: f = open(\"нет.txt\")","code":"f = open(\"нет.txt\")","err":"нет файла"},
+  {"name":"новое №36: try:","code":"try:\n    open(\"x.txt\")\nexcept FileNotFoundError:\n    print(\"нет файла\")","out":"нет файла\n"},
+  {"name":"новое №37: f = open(\"o.txt\", \"a\")","code":"f = open(\"o.txt\", \"a\")\nf.write(\"x\")\nf.close()\nprint(open(\"o.txt\").read())","out":"x\n"},
+  {"name":"новое №38: import datetime","code":"import datetime\nd1 = datetime.date(2027, 1, 1)\nd2 = datetime.date(2027, 3, 8)\nprint((d2 - d1).days, d1, d1.weekday(), d2.strftime(\"%d.%m.%Y\"))","out":"66 2027-01-01 4 08.03.2027\n"},
+  {"name":"новое №39: from datetime import date, timedelta","code":"from datetime import date, timedelta\nd = date(2027, 2, 27) + timedelta(days=3)\nprint(d, d.year, d.month)","out":"2027-03-02 2027 3\n"},
+  {"name":"новое №40: print(int(\"1011\", 2), bin(11), hex(255),","code":"print(int(\"1011\", 2), bin(11), hex(255), any([0, 1]), all([1, 0]), list(filter(lambda x: x > 1, [1, 2, 3])))","out":"11 0b1011 0xff True False [2, 3]\n"},
+  {"name":"новое №41: a = [1, 2, 3, 4]","code":"a = [1, 2, 3, 4]\ndel a[0]\ndel a[-1]\nprint(a)","out":"[2, 3]\n"},
+  {"name":"новое №42: assert 1 + 1 == 3, \"математика сломалась","code":"assert 1 + 1 == 3, \"математика сломалась\"","err":"AssertionError: математика сломалась"},
+  {"name":"новое №43: print(5 | 3, 5 & 3, 5 ^ 3)","code":"print(5 | 3, 5 & 3, 5 ^ 3)","out":"7 1 6\n"},
+  {"name":"новое №44: def f(n):","code":"def f(n):\n    return f(n + 1)\ntry:\n    f(0)\nexcept Exception:\n    print(\"x\")","err":"рекурсия"},
+  {"name":"новое №45: d = dict(zip([\"a\", \"b\"], [1, 2]))","code":"d = dict(zip([\"a\", \"b\"], [1, 2]))\nprint(d, dict(x=1))","out":"{'a': 1, 'b': 2} {'x': 1}\n"},
+  {"name":"новое №46: print(sorted({\"b\": 2, \"a\": 1}.items()))","code":"print(sorted({\"b\": 2, \"a\": 1}.items()))","out":"[('a', 1), ('b', 2)]\n"},
+  {"name":"новое №47: print(sorted([3, 1, 2], reverse=True), s","code":"print(sorted([3, 1, 2], reverse=True), sorted([(1, \"b\"), (1, \"a\")]))","out":"[3, 2, 1] [(1, 'a'), (1, 'b')]\n"},
+  {"name":"новое №48: x = {\"a\": [1, 2]}","code":"x = {\"a\": [1, 2]}\nx[\"a\"].append(3)\nprint(x)","out":"{'a': [1, 2, 3]}\n"},
+  {"name":"новое №49: class Point:","code":"class Point:\n    def __init__(self, x, y):\n        self.x = x\n        self.y = y\n    def __repr__(self):\n        return f\"Point({self.x}, {self.y})\"\nprint([Point(1, 2)])","out":"[Point(1, 2)]\n"},
+  {"name":"новое №50: class S:","code":"class S:\n    def __init__(self):\n        self.items = []\n    def __len__(self):\n        return len(self.items)\ns = S()\ns.items.append(1)\nprint(len(s))","out":"1\n"},
+  {"name":"новое №51: print(type({}) == dict, type(set()) == s","code":"print(type({}) == dict, type(set()) == set, isinstance((1,), tuple))","out":"True True True\n"},
+  {"name":"новое №52: for i, x in enumerate(\"ab\", 1):","code":"for i, x in enumerate(\"ab\", 1):\n    print(i, x)","out":"1 a\n2 b\n"},
+  {"name":"новое №53: l = [5, 3, 8]","code":"l = [5, 3, 8]\nl.sort(key=lambda x: -x)\nprint(l)","out":"[8, 5, 3]\n"},
+  {"name":"новое №54: d = {\"a\": 1}","code":"d = {\"a\": 1}\nprint(d.pop(\"a\"), d.pop(\"z\", 0), d)","out":"1 0 {}\n"},
+  {"name":"новое №55: class A:","code":"class A:\n    def hi(self):\n        print(\"A\")\nclass B(A):\n    def hi(self):\n        super().hi()\n        print(\"B\")\nB().hi()","out":"A\nB\n"},
+  {"name":"новое №56: print(max({\"a\": 3, \"b\": 7}, key=lambda k","code":"print(max({\"a\": 3, \"b\": 7}, key=lambda k: {\"a\": 3, \"b\": 7}[k]))","out":"b\n"},
+  {"name":"новое №57: s = \"a,b,,c\"","code":"s = \"a,b,,c\"\nprint(s.split(\",\"))","out":"['a', 'b', '', 'c']\n"},
+  {"name":"новое №58: x = 10","code":"x = 10\ndef f():\n    try:\n        return 1\n    finally:\n        print(\"fin\")\nprint(f())","out":"fin\n1\n"},
 ];
 
 // --- тесты API: подключаемые функции, пошаговый режим, evalExpr
@@ -292,7 +363,7 @@ function section(title) {
 function runEngineTests() {
   const s = section('Интерпретатор: выполнение и ошибки (' + ENGINE_TESTS.length + ')');
   for (const t of ENGINE_TESTS) {
-    const r = Py.run(t.code, { inputs: t.inputs || [] });
+    const r = Py.run(t.code, { inputs: t.inputs || [], files: t.files });
     let ok, detail;
     if (t.err) {
       ok = !r.ok && r.error.includes(t.err);
@@ -857,14 +928,14 @@ function checkCourse(section) {
       if (tk.type === 'match' && new Set(tk.pairs.map(p => p[1])).size !== tk.pairs.length) errs.push(at + 'правые части пар повторяются');
       if (tk.type === 'order' && new Set(tk.lines).size !== tk.lines.length) errs.push(at + 'строки повторяются');
       if (tk.type === 'input' && tk.run) {
-        const r = Py.run(tk.code, { inputs: tk.inputs || [] });
+        const r = Py.run(tk.code, { inputs: tk.inputs || [], files: tk.files });
         const want = norm([].concat(tk.answer)[0]);
         if (!r.ok) errs.push(at + 'ошибка: ' + r.error);
         else if (out(r) !== want) errs.push(at + 'программа выводит «' + out(r) + '», а ответ «' + want + '»');
         else if (!Course.checkInput(tk, [].concat(tk.answer)[0])) errs.push(at + 'ответ не принимается проверкой');
       }
       if (tk.type === 'code') {
-        if (!tk.solution || tk.tests.length < 2) errs.push(at + 'нужны решение и 2+ примера');
+        if (!tk.solution || (tk.tests.length < 2 && !(tk.tests.length === 1 && !tk.tests[0].in.length))) errs.push(at + 'нужны решение и 2+ примера (или один пример без ввода)');
         else {
           const r = Course.checkCode(tk, tk.solution);
           if (!r.ok) errs.push(at + 'решение не проходит: ' + r.msg + (r.got !== undefined ? ' (получилось ' + JSON.stringify(r.got) + ')' : ''));
@@ -872,6 +943,22 @@ function checkCourse(section) {
         }
       }
       if ((tk.type === 'html' || tk.type === 'js') && (!tk.solution || !tk.starter || !(tk.checks || tk.tests || []).length)) errs.push(at + 'нужны заготовка, решение и проверки');
+      if (tk.type === 'turtle') {
+        const r = Course.checkTurtle(tk, tk.solution);
+        if (!r.ok) errs.push(at + 'решение-рисунок не проходит: ' + r.msg);
+        if (Course.checkTurtle(tk, tk.starter || '').ok) errs.push(at + 'заготовка уже проходит');
+      }
+      if (tk.type === 'sql') {
+        const r = Course.checkSql(tk, tk.solution);
+        if (!r.ok) errs.push(at + 'эталонный запрос не проходит: ' + r.msg);
+        if (tk.starter && Course.checkSql(tk, tk.starter).ok) errs.push(at + 'заготовка уже проходит');
+      }
+      if (tk.type === 'tk') {
+        const r = Course.checkTk(tk, tk.solution);
+        if (!r.ok) errs.push(at + 'решение с окном не проходит: ' + r.msg);
+        if (Course.checkTk(tk, tk.starter || '').ok) errs.push(at + 'заготовка уже проходит');
+      }
+      if (tk.type === 'code' && tk.tests.some(e => e.files || e.fileOut) && !Course.checkCode(tk, tk.solution).ok) errs.push(at + 'решение с файлами не проходит');
     });
     s.items.push({ name: key + ' — ' + L.topic, ok: !errs.length, detail: errs.join('\n') });
   }
@@ -879,7 +966,9 @@ function checkCourse(section) {
   // объяснения: примеры и правильные варианты ошибок работают, подсказки указывают на программы
   const ex = section('Уроки: сюжеты, примеры, ошибки, подсказки (' + Object.keys(EXPLAIN).length + ')');
   for (const key of Object.keys(LESSONS)) {
-    const L = LESSONS[key], x = EXPLAIN[key] || {}, errs = [];
+    const L = LESSONS[key], errs = [];
+    const x = Object.assign({ hints: {}, hard: [] }, EXPLAIN[key] || {}, { story: L.story, hero: L.hero, steps: L.steps, mistakes: L.mistakes, skills: L.skills });
+    (L.tasks || []).forEach((tk, i) => { if (tk.hints) x.hints[i] = tk.hints; });
     if (!L.control) {
       if (!x.story || !x.hero) errs.push('нет сюжета');
       if (!x.steps || x.steps.length < 2) errs.push('шагов меньше двух');
@@ -888,21 +977,29 @@ function checkCourse(section) {
     }
     (x.steps || []).forEach((sp, k) => {
       if (!sp.title || !sp.pic) errs.push('шаг ' + (k + 1) + ': нет заголовка или картинки');
-      if (sp.code && !sp.lang) {
-        const r = Py.run(sp.code, { inputs: sp.inputs || [] });
-        if (!r.ok) errs.push('шаг ' + (k + 1) + ': пример не работает — ' + r.error);
+      if (sp.code && (!sp.lang || sp.lang === 'tk')) {
+        const r = Py.run(sp.code, { inputs: sp.inputs || [], files: sp.files });
+        if (sp.err) { if (r.ok) errs.push('шаг ' + (k + 1) + ': пример должен показывать ошибку, а работает'); }
+        else if (!r.ok) errs.push('шаг ' + (k + 1) + ': пример не работает — ' + r.error);
       }
+      if (sp.code && sp.lang === 'turtle') { const r = TurtleSim.execute(sp.code); if (r.error || !r.T.segs.length) errs.push('шаг ' + (k + 1) + ': черепашка не рисует — ' + (r.error ? r.error.message : 'нет линий')); }
+      if (sp.code && sp.lang === 'sql') { try { Course.runSql(sp.code, SQL.clone(sp.tables || {})); } catch (e) { errs.push('шаг ' + (k + 1) + ': SQL — ' + e.message); } }
     });
     (x.mistakes || []).forEach((m, k) => {
       if (!m.bad || !m.good || !m.why) errs.push('ошибка ' + (k + 1) + ': нужны bad, good, why');
-      if (m.lang) return;
-      const rg = Py.run(m.good, { inputs: m.inputs || [] }), rb = Py.run(m.bad, { inputs: m.inputs || [] });
+      if (m.lang === 'sql') {
+        try { Course.runSql(m.good, SQL.clone(m.tables || {})); } catch (e) { errs.push('ошибка ' + (k + 1) + ': правильный SQL не работает — ' + e.message); }
+        return;
+      }
+      if (m.lang && m.lang !== 'tk') return;
+      const rg = Py.run(m.good, { inputs: m.inputs || [], files: m.files }), rb = Py.run(m.bad, { inputs: m.inputs || [], files: m.files });
       if (!rg.ok) errs.push('ошибка ' + (k + 1) + ': правильный вариант не работает — ' + rg.error);
-      else if (rb.ok && rb.output === rg.output) errs.push('ошибка ' + (k + 1) + ': неправильный вариант даёт тот же результат');
+      // у окон tkinter разница видна в окне, а не в выводе — проверяем только правильный вариант
+      else if (m.lang !== 'tk' && !m.same && rb.ok && rb.output === rg.output) errs.push('ошибка ' + (k + 1) + ': неправильный вариант даёт тот же результат');
     });
     Object.keys(x.hints || {}).forEach(i => {
       const tk = (L.tasks || [])[i];
-      if (!tk || !['code', 'html', 'js'].includes(tk.type)) errs.push('подсказка к заданию №' + (+i + 1) + ' — это не программа');
+      if (!tk || !['code', 'html', 'js', 'turtle', 'sql', 'tk'].includes(tk.type)) errs.push('подсказка к заданию №' + (+i + 1) + ' — это не программа');
     });
     (x.hard || []).forEach(i => { if (!(L.tasks || [])[i]) errs.push('hard: нет задания №' + (+i + 1)); });
     ex.items.push({ name: key + ' — ' + Course.lesson(+key.split('-')[0], +key.split('-')[1]).topic, ok: !errs.length, detail: errs.join('\n') });

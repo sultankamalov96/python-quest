@@ -51,7 +51,22 @@ const TurtleSim = (function () {
         act({ t: 'color', c });
       },
       pen_up(...a) { none('pen_up', a); T.pen = false; act({ t: 'pen', on: false }); },
-      pen_down(...a) { none('pen_down', a); T.pen = true; act({ t: 'pen', on: true }); }
+      pen_down(...a) { none('pen_down', a); T.pen = true; act({ t: 'pen', on: true }); },
+      // команды как в модуле turtle Python: import turtle → t.circle(50), t.goto(0, 0)
+      circle(...a) {
+        const r = one('circle', a.slice(0, 1), 50), steps = 36;
+        const side = 2 * Math.PI * Math.abs(r) / steps;
+        for (let i = 0; i < steps; i++) { move(side); turn(r >= 0 ? 360 / steps : -360 / steps); }
+      },
+      goto(...a) {
+        if (a.length !== 2 || a.some(v => typeof v !== 'number')) throw new Error('goto(x, y) — две координаты');
+        const s = { x1: T.x, y1: T.y, x2: a[0], y2: a[1], color: T.color };
+        act({ t: 'move', s, pen: T.pen });
+        if (T.pen) T.segs.push(s);
+        T.x = a[0]; T.y = a[1];
+      },
+      setheading(...a) { const v = one('setheading', a, 90); act({ t: 'turn', from: T.h, to: v }); T.h = v; },
+      speed() {}, hideturtle() {}, showturtle() {}, shape() {}, done() {}, pensize() {}
     };
   }
 
@@ -59,7 +74,7 @@ const TurtleSim = (function () {
   function execute(code, start) {
     const T = create(start);
     let error = null, mark = 0;
-    const g = Py.steps(code, { builtins: builtins(T), snap: false });
+    const g = Py.steps(code, { builtins: fullBuiltins(T), snap: false });
     try {
       for (const st of g) {
         for (let i = mark; i < T.actions.length; i++) T.actions[i].line = st.line;
@@ -123,7 +138,10 @@ const TurtleSim = (function () {
 
   const countLines = code => code.split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).length;
 
-  return { COLORS, execute, levelStart, bbox, compare, countLines, builtins, create };
+  // короткие имена из настоящего модуля turtle
+  const ALIASES = { fd: 'forward', bk: 'back', backward: 'back', lt: 'left', rt: 'right', penup: 'pen_up', pu: 'pen_up', up: 'pen_up', pendown: 'pen_down', pd: 'pen_down', down: 'pen_down', pencolor: 'color', ht: 'hideturtle', mainloop: 'done', exitonclick: 'done' };
+  const fullBuiltins = T => { const b = builtins(T); Object.keys(ALIASES).forEach(k => { b[k] = b[ALIASES[k]]; }); return b; };
+  return { COLORS, execute, levelStart, bbox, compare, countLines, builtins: fullBuiltins, create };
 })();
 
 // ======================================================================= игра

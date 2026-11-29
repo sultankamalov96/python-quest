@@ -16,12 +16,31 @@
   'use strict';
 
   class PyError extends Error {
-    constructor(msg, line) {
+    constructor(msg, line, type) {
       super(line ? 'Строка ' + line + ': ' + msg : msg.charAt(0).toUpperCase() + msg.slice(1));
       this.msg = msg;
       this.line = line || null;
+      this.type = type || guessType(msg);   // для try — except: ValueError, ZeroDivisionError…
     }
   }
+  // тип исключения Python по тексту ошибки интерпретатора
+  function guessType(msg) {
+    if (/делени[ея] на ноль|деления на 0/.test(msg)) return 'ZeroDivisionError';
+    if (/не может превратить|нет в списке|элемента .* нет/.test(msg)) return 'ValueError';
+    if (/вне диапазона|из пустого списка/.test(msg)) return 'IndexError';
+    if (/не определен/.test(msg)) return 'NameError';
+    if (/нет ключа/.test(msg)) return 'KeyError';
+    if (/нет атрибута|нет метода/.test(msg)) return 'AttributeError';
+    if (/нет файла/.test(msg)) return 'FileNotFoundError';
+    return 'TypeError';
+  }
+  // иерархия исключений: except ArithmeticError ловит и ZeroDivisionError
+  const EXC_PARENT = {
+    Exception: null, ArithmeticError: 'Exception', ZeroDivisionError: 'ArithmeticError', LookupError: 'Exception',
+    IndexError: 'LookupError', KeyError: 'LookupError', ValueError: 'Exception', TypeError: 'Exception',
+    NameError: 'Exception', AttributeError: 'Exception', OSError: 'Exception', FileNotFoundError: 'OSError',
+    AssertionError: 'Exception', RuntimeError: 'Exception'
+  };
 
   // ---------------------------------------------------------------- значения
   // int → number, float → PyFloat, bool → boolean, None → null, str → string,
@@ -31,6 +50,13 @@
   class PyFunc { constructor(name, fn, user) { this.name = name; this.fn = fn; this.user = user || null; } }
   class PyModule { constructor(name, attrs) { this.name = name; this.attrs = attrs; } }   // math, random
   class Ret { constructor(v) { this.v = v; } }   // результат return, всплывает через блоки и циклы
+  // dict и set: ключи хранятся в Map по «отпечатку» значения (keyOf), порядок добавления сохраняется
+  class PyDict { constructor() { this.m = new Map(); } }
+  class PySet { constructor() { this.m = new Map(); } }
+  class PyClass { constructor(name, base, attrs) { this.name = name; this.base = base; this.attrs = attrs; } }
+  class PyObject { constructor(cls) { this.cls = cls; this.attrs = Object.create(null); } }
+  class PySuper { constructor(cls, self) { this.cls = cls; this.self = self; } }
+  class PyExc { constructor(type, msg, args) { this.type = type; this.msg = msg; this.args = args || []; } }
   class PyRange {
     constructor(start, stop, step) { this.start = start; this.stop = stop; this.step = step; }
     get length() {
@@ -59,7 +85,29 @@
     if (v instanceof PyRange) return 'range';
     if (v instanceof PyFunc) return v.isType ? 'type' : 'function';
     if (v instanceof PyModule) return 'module';
+    if (v instanceof PyDict) return 'dict';
+    if (v instanceof PySet) return 'set';
+    if (v instanceof PyClass) return 'type';
+    if (v instanceof PyObject) return v.cls.name;
+    if (v instanceof PyExc) return v.type;
+    if (v && v.pyType) return v.pyType;   // date, timedelta, файл
     return 'object';
+  }
+
+  // «отпечаток» ключа словаря / элемента множества: 1 и 1.0 и True — один ключ, как в Python
+  let objIds = new WeakMap(), nextId = 1;
+  function keyOf(v, ctx) {
+    if (v === null) return 'N';
+    if (typeof v === 'boolean' || typeof v === 'number') return 'n' + (+v);
+    if (v instanceof PyFloat) return 'n' + v.v;
+    if (typeof v === 'string') return 's' + v;
+    if (v instanceof PyTuple) return 't(' + v.items.map(x => keyOf(x, ctx)).join(',') + ')';
+    if (v instanceof PyObject || v instanceof PyClass || v instanceof PyFunc || (v && v.pyType)) {
+      if (!objIds.has(v)) objIds.set(v, nextId++);
+      return 'o' + objIds.get(v);
+    }
+    const msg = 'тип ' + typeName(v) + ' нельзя использовать как ключ словаря или элемент множества — он изменяемый (возьмите кортеж или строку)';
+    throw new PyError(msg, ctx ? ctx.line : null, 'TypeError');
   }
 
   function fmtFloat(x) {
@@ -81,22 +129,59 @@
     return q + r + q;
   }
 
-  function repr(v) {
+  function repr(v, ctx) {
     if (v === null) return 'None';
     if (v === true) return 'True';
     if (v === false) return 'False';
     if (typeof v === 'number') return String(v);
     if (typeof v === 'string') return reprStr(v);
     if (v instanceof PyFloat) return fmtFloat(v.v);
-    if (Array.isArray(v)) return '[' + v.map(repr).join(', ') + ']';
-    if (v instanceof PyTuple) return '(' + v.items.map(repr).join(', ') + (v.items.length === 1 ? ',' : '') + ')';
+    if (Array.isArray(v)) return '[' + v.map(x => repr(x, ctx)).join(', ') + ']';
+    if (v instanceof PyTuple) return '(' + v.items.map(x => repr(x, ctx)).join(', ') + (v.items.length === 1 ? ',' : '') + ')';
+    if (v instanceof PyDict) return '{' + Array.from(v.m.values()).map(([k, x]) => repr(k, ctx) + ': ' + repr(x, ctx)).join(', ') + '}';
+    if (v instanceof PySet) return v.m.size ? '{' + Array.from(v.m.values()).map(x => repr(x, ctx)).join(', ') + '}' : 'set()';
+    if (v instanceof PyClass) return "<class '" + v.name + "'>";
+    if (v instanceof PyObject) {
+      const f = ctx && classAttr(v.cls, '__repr__');
+      if (f instanceof PyFunc) return str(f.fn([v], {}, ctx));
+      return '<' + v.cls.name + ' object>';
+    }
+    if (v instanceof PyExc) return v.type + '(' + v.args.map(x => repr(x, ctx)).join(', ') + ')';
+    if (v && v.pyRepr) return v.pyRepr();
     if (v instanceof PyRange) return 'range(' + v.start + ', ' + v.stop + (v.step !== 1 ? ', ' + v.step : '') + ')';
     if (v instanceof PyFunc) return v.isType ? "<class '" + v.name + "'>" : '<функция ' + v.name + '>';
     if (v instanceof PyModule) return "<module '" + v.name + "'>";
     return String(v);
   }
 
-  const str = v => (typeof v === 'string' ? v : repr(v));
+  // str(): у объекта своего класса — его метод __str__ (если есть)
+  function str(v, ctx) {
+    if (typeof v === 'string') return v;
+    if (v instanceof PyObject && ctx) {
+      const f = classAttr(v.cls, '__str__') || classAttr(v.cls, '__repr__');
+      if (f instanceof PyFunc) {
+        const r = f.fn([v], {}, ctx);
+        if (typeof r !== 'string') throw new PyError('метод __str__ должен возвращать строку (return "…")', ctx.line, 'TypeError');
+        return r;
+      }
+      if (isExcClass(v.cls)) return v.attrs.args instanceof PyTuple && v.attrs.args.items.length ? str(v.attrs.args.items[0], ctx) : '';
+    }
+    if (v instanceof PyExc) return v.msg;
+    if (v && v.pyStr) return v.pyStr();
+    return repr(v, ctx);
+  }
+  // атрибут класса с учётом наследования (undefined, если нет)
+  function classAttr(cls, name) {
+    for (let c = cls; c instanceof PyClass; c = c.base) if (name in c.attrs) return c.attrs[name];
+    return undefined;
+  }
+  // базовое встроенное исключение класса (class MyError(ValueError)) или null
+  function excBase(cls) {
+    let c = cls;
+    while (c instanceof PyClass) c = c.base;
+    return c instanceof PyFunc && c.isExc ? c.name : null;
+  }
+  const isExcClass = cls => !!excBase(cls);
 
   function truthy(v) {
     if (v === null || v === false) return false;
@@ -107,6 +192,7 @@
     if (Array.isArray(v)) return v.length > 0;
     if (v instanceof PyTuple) return v.items.length > 0;
     if (v instanceof PyRange) return v.length > 0;
+    if (v instanceof PyDict || v instanceof PySet) return v.m.size > 0;
     return true;
   }
 
@@ -114,6 +200,9 @@
     if (isNum(a) && isNum(b)) return numVal(a) === numVal(b);
     if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => pyEq(x, b[i]));
     if (a instanceof PyTuple && b instanceof PyTuple) return pyEq(a.items, b.items);
+    if (a instanceof PyDict && b instanceof PyDict) return a.m.size === b.m.size && Array.from(a.m).every(([k, [, v]]) => b.m.has(k) && pyEq(v, b.m.get(k)[1]));
+    if (a instanceof PySet && b instanceof PySet) return a.m.size === b.m.size && Array.from(a.m.keys()).every(k => b.m.has(k));
+    if (a && a.pyEq) return a.pyEq(b);
     return a === b;
   }
 
@@ -133,12 +222,12 @@
 
   // ---------------------------------------------------------------- токенайзер
   const KEYWORDS = new Set(['if', 'elif', 'else', 'while', 'for', 'in', 'not', 'and', 'or', 'is',
-    'True', 'False', 'None', 'break', 'continue', 'pass', 'def', 'return', 'global', 'import', 'from']);
-  const UNSUPPORTED = new Set(['class', 'try', 'except', 'finally',
-    'lambda', 'with', 'nonlocal', 'del', 'yield', 'async', 'await', 'raise', 'assert']);
+    'True', 'False', 'None', 'break', 'continue', 'pass', 'def', 'return', 'global', 'import', 'from',
+    'class', 'try', 'except', 'finally', 'raise', 'lambda', 'with', 'del', 'assert']);
+  const UNSUPPORTED = new Set(['nonlocal', 'yield', 'async', 'await']);
   const OPS3 = ['//=', '**='];
   const OPS2 = ['**', '//', '==', '!=', '<=', '>=', '+=', '-=', '*=', '/=', '%='];
-  const OPS1 = '+-*/%<>=()[]{},:.;';
+  const OPS1 = '+-*/%<>=()[]{},:.;|&^@';
   const NAME_RE = /^[\p{L}_][\p{L}\p{N}_]*/u;
   const NUM_RE = /^(\d+\.\d*|\.\d+|\d+)([eE][+-]?\d+)?/;
 
@@ -273,8 +362,13 @@
           case 'while': return [this.whileStmt()];
           case 'for': return [this.forStmt()];
           case 'def': return [this.defStmt()];
+          case 'class': return [this.classStmt()];
+          case 'try': return [this.tryStmt()];
+          case 'with': return [this.withStmt()];
           case 'elif':
           case 'else': throw this.err(t.v + ' без if — проверьте отступы');
+          case 'except':
+          case 'finally': throw this.err(t.v + ' без try — проверьте отступы');
         }
         if (UNSUPPORTED.has(t.v)) throw this.err('конструкция ' + t.v + ' не поддерживается в этом тренажёре');
       }
@@ -293,7 +387,7 @@
         const s = stmts[stmts.length - 1];
         if (s.k === 'expr' && s.e.k === 'name' && s.e.v === 'print') throw this.err('print — это функция, нужны скобки: print(...)');
         if (t.t === 'name' && t.v === 'if') throw this.err('if должен стоять в начале строки');
-        if (t.t === 'op' && t.v === ':') throw this.err('лишнее двоеточие — оно ставится только после if, elif, else, while, for, def');
+        if (t.t === 'op' && t.v === ':') throw this.err('лишнее двоеточие — оно ставится только после if, elif, else, while, for, def, class, try, except, with');
         throw this.err('синтаксическая ошибка — непонятно, что значит «' + (t.v !== undefined ? t.v : '') + '»');
       }
       if (t.t === 'nl') this.next();
@@ -341,6 +435,26 @@
         return { k: 'return', value, line: t.line };
       }
       if (t.t === 'name' && (t.v === 'import' || t.v === 'from')) return this.importStmt();
+      if (t.t === 'name' && t.v === 'del') {
+        this.next();
+        const e = this.exprList();
+        const targets = e.k === 'tuple' ? e.items : [e];
+        targets.forEach(x => { if (x.k !== 'name' && x.k !== 'index' && x.k !== 'attr') throw this.err('после del пишут переменную или элемент: del a[0], del d["ключ"]', t); });
+        return { k: 'del', targets, line: t.line };
+      }
+      if (t.t === 'name' && t.v === 'raise') {
+        this.next();
+        const n = this.peek();
+        const e = n.t === 'nl' || n.t === 'eof' ? null : this.expr();
+        return { k: 'raise', e, line: t.line };
+      }
+      if (t.t === 'name' && t.v === 'assert') {
+        this.next();
+        const cond = this.expr();
+        let msg = null;
+        if (this.isOp(',')) { this.next(); msg = this.expr(); }
+        return { k: 'assert', cond, msg, line: t.line };
+      }
       if (t.t === 'name' && t.v === 'global') {
         this.next();
         const names = [];
@@ -370,8 +484,8 @@
     }
 
     checkTarget(e, allowTuple, tok) {
-      if (e.k === 'name' || e.k === 'index') return;
-      if (allowTuple && e.k === 'tuple' && e.items.every(x => x.k === 'name' || x.k === 'index')) return;
+      if (e.k === 'name' || e.k === 'index' || e.k === 'attr') return;
+      if (allowTuple && e.k === 'tuple' && e.items.every(x => x.k === 'name' || x.k === 'index' || x.k === 'attr')) return;
       if (e.k === 'cmp' || e.k === 'call') throw this.err('слева от = должно быть имя переменной (для сравнения используйте ==)', tok);
       throw this.err('слева от = должно быть имя переменной', tok);
     }
@@ -433,7 +547,7 @@
       this.loops++;
       const body = this.block('while');
       this.loops--;
-      return { k: 'while', cond, body, line: t.line };
+      return { k: 'while', cond, body, orelse: this.loopElse(), line: t.line };
     }
 
     // Переменные цикла: for i in ... или for x, y in ... (в цикле и в генераторе списка)
@@ -460,7 +574,14 @@
       this.loops++;
       const body = this.block('for');
       this.loops--;
-      return { k: 'for', target: names[0], targets: names.length > 1 ? names : null, iter, body, line: t.line };
+      return { k: 'for', target: names[0], targets: names.length > 1 ? names : null, iter, body, orelse: this.loopElse(), line: t.line };
+    }
+
+    // else после цикла: выполняется, если цикл закончился сам, без break
+    loopElse() {
+      if (!this.isKw('else')) return null;
+      this.next();
+      return this.block('else');
     }
 
     defStmt() {
@@ -499,6 +620,66 @@
       return { k: 'def', name: n.v, params, body, locals, globals, line: t.line };
     }
 
+    // class Имя: или class Имя(Родитель):
+    classStmt() {
+      const t = this.next();
+      const n = this.peek();
+      if (n.t !== 'name' || KEYWORDS.has(n.v)) throw this.err('после class нужно имя класса: class Dog:');
+      this.next();
+      let base = null;
+      if (this.isOp('(')) {
+        const open = this.next();
+        if (!this.isOp(')')) base = this.expr();
+        this.expectOp(')', 'не хватает закрывающей скобки «)» (открыта в строке ' + open.line + ')');
+      }
+      const loops = this.loops, funcs = this.funcs;
+      this.loops = 0; this.funcs = 0;
+      const body = this.block('class');
+      this.loops = loops; this.funcs = funcs;
+      return { k: 'class', name: n.v, base, body, line: t.line };
+    }
+
+    // try: … except Тип as e: … else: … finally: …
+    tryStmt() {
+      const t = this.next();
+      const body = this.block('try');
+      const handlers = [];
+      while (this.isKw('except')) {
+        const et = this.next();
+        let types = null, as = null;
+        if (!this.isOp(':')) {
+          types = this.expr();
+          if (this.isKw('as')) {
+            this.next();
+            const a = this.peek();
+            if (a.t !== 'name' || KEYWORDS.has(a.v)) throw this.err('после as нужно имя переменной: except ValueError as e:');
+            as = this.next().v;
+          }
+        }
+        if (handlers.some(h => !h.types)) throw this.err('except без типа ошибки должен быть последним', et);
+        handlers.push({ types, as, body: this.block('except'), line: et.line });
+      }
+      let orelse = null, fin = null;
+      if (handlers.length && this.isKw('else')) { this.next(); orelse = this.block('else'); }
+      if (this.isKw('finally')) { this.next(); fin = this.block('finally'); }
+      if (!handlers.length && !fin) throw this.err('после блока try нужен except или finally', t);
+      return { k: 'try', body, handlers, orelse, fin, line: t.line };
+    }
+
+    // with open("файл.txt") as f:
+    withStmt() {
+      const t = this.next();
+      const e = this.expr();
+      let as = null;
+      if (this.isKw('as')) {
+        this.next();
+        const a = this.peek();
+        if (a.t !== 'name' || KEYWORDS.has(a.v)) throw this.err('после as нужно имя переменной: with open("a.txt") as f:');
+        as = this.next().v;
+      }
+      return { k: 'with', e, as, body: this.block('with'), line: t.line };
+    }
+
     // ---- выражения
     exprList() {
       const e = this.expr();
@@ -514,6 +695,19 @@
     }
 
     expr() {
+      if (this.isKw('lambda')) {
+        const t = this.next();
+        const params = [];
+        while (!this.isOp(':')) {
+          const p = this.peek();
+          if (p.t !== 'name' || KEYWORDS.has(p.v)) throw this.err('после lambda перечисляют параметры: lambda x: x * 2');
+          params.push(this.next().v);
+          if (!this.isOp(',')) break;
+          this.next();
+        }
+        this.expectOp(':', 'после параметров lambda нужно двоеточие: lambda x: x * 2');
+        return { k: 'lambda', params, body: this.expr(), line: t.line };
+      }
       const a = this.orTest();
       if (this.isKw('if')) {
         this.next();
@@ -542,8 +736,24 @@
       return this.comparison();
     }
 
+    bitOr() {
+      let a = this.bitXor();
+      while (this.isOp('|')) { this.next(); a = { k: 'bin', op: '|', a, b: this.bitXor(), line: a.line }; }
+      return a;
+    }
+    bitXor() {
+      let a = this.bitAnd();
+      while (this.isOp('^')) { this.next(); a = { k: 'bin', op: '^', a, b: this.bitAnd(), line: a.line }; }
+      return a;
+    }
+    bitAnd() {
+      let a = this.arith();
+      while (this.isOp('&')) { this.next(); a = { k: 'bin', op: '&', a, b: this.arith(), line: a.line }; }
+      return a;
+    }
+
     comparison() {
-      const first = this.arith();
+      const first = this.bitOr();
       const ops = [], rest = [];
       for (;;) {
         const t = this.peek();
@@ -556,7 +766,7 @@
           if (this.isKw('not')) { this.next(); op = '!='; } else op = '==';
         } else break;
         ops.push(op);
-        rest.push(this.arith());
+        rest.push(this.bitOr());
       }
       return ops.length ? { k: 'cmp', first, ops, rest, line: first.line } : first;
     }
@@ -604,7 +814,19 @@
               if (kw.length) throw this.err('обычные аргументы пишутся до именованных (sep=, end=)');
               // print(*a) — элементы списка передаются как отдельные аргументы
               if (this.isOp('*')) { const st = this.next(); args.push({ k: 'star', e: this.expr(), line: st.line }); }
-              else args.push(this.expr());
+              else {
+                const a = this.expr();
+                // генераторное выражение: sum(x * x for x in a) — считаем его списком
+                if (this.isKw('for') && !args.length) {
+                  this.next();
+                  const names = this.forTarget();
+                  const iter = this.orTest();
+                  let cond = null;
+                  if (this.isKw('if')) { this.next(); cond = this.orTest(); }
+                  if (!this.isOp(')')) throw this.err('генераторное выражение должно быть единственным аргументом: sum(x for x in a)');
+                  args.push({ k: 'listcomp', elt: a, names, iter, cond, line: a.line });
+                } else args.push(a);
+              }
             }
             if (this.isOp('=')) throw this.err('для сравнения используйте ==, а не =');
             if (!this.isOp(',')) break;
@@ -695,6 +917,41 @@
         this.expectOp(']', 'не хватает закрывающей скобки «]»');
         return { k: 'list', items, line: t.line };
       }
+      if (t.t === 'op' && t.v === '{') {
+        this.next();
+        const close = () => this.expectOp('}', 'не хватает закрывающей скобки «}» (открыта в строке ' + t.line + ')');
+        if (this.isOp('}')) { this.next(); return { k: 'dict', items: [], line: t.line }; }
+        const first = this.expr();
+        const comp = (kind, key, val) => {
+          this.next();
+          const names = this.forTarget();
+          const iter = this.orTest();
+          let cond = null;
+          if (this.isKw('if')) { this.next(); cond = this.orTest(); }
+          close();
+          return { k: kind, key, elt: val, names, iter, cond, line: t.line };
+        };
+        if (this.isOp(':')) {
+          this.next();
+          const v = this.expr();
+          if (this.isKw('for')) return comp('dictcomp', first, v);
+          const items = [[first, v]];
+          while (this.isOp(',')) {
+            this.next();
+            if (this.isOp('}')) break;
+            const k = this.expr();
+            this.expectOp(':', 'в словаре после ключа нужно двоеточие: {"ключ": значение}');
+            items.push([k, this.expr()]);
+          }
+          close();
+          return { k: 'dict', items, line: t.line };
+        }
+        if (this.isKw('for')) return comp('setcomp', null, first);
+        const items = [first];
+        while (this.isOp(',')) { this.next(); if (this.isOp('}')) break; items.push(this.expr()); }
+        close();
+        return { k: 'set', items, line: t.line };
+      }
       if (t.t === 'nl' || t.t === 'eof') throw this.err('строка оборвалась — не хватает части выражения');
       if (t.t === 'indent' || t.t === 'dedent') throw this.err('неверный отступ');
       if (t.t === 'op' && t.v === '=') throw this.err('лишний знак = (для сравнения используйте ==)');
@@ -712,10 +969,18 @@
       switch (s.k) {
         case 'assign': s.targets.forEach(target); break;
         case 'aug': target(s.target); break;
-        case 'for': (s.targets || [s.target]).forEach(n => locals.add(n)); collectNames(s.body, locals, globals); break;
-        case 'while': collectNames(s.body, locals, globals); break;
+        case 'for': (s.targets || [s.target]).forEach(n => locals.add(n)); collectNames(s.body, locals, globals); if (s.orelse) collectNames(s.orelse, locals, globals); break;
+        case 'while': collectNames(s.body, locals, globals); if (s.orelse) collectNames(s.orelse, locals, globals); break;
         case 'if': s.branches.forEach(b => collectNames(b.body, locals, globals)); if (s.orelse) collectNames(s.orelse, locals, globals); break;
         case 'def': locals.add(s.name); break;
+        case 'class': locals.add(s.name); break;
+        case 'try':
+          collectNames(s.body, locals, globals);
+          s.handlers.forEach(hd => { if (hd.as) locals.add(hd.as); collectNames(hd.body, locals, globals); });
+          if (s.orelse) collectNames(s.orelse, locals, globals);
+          if (s.fin) collectNames(s.fin, locals, globals);
+          break;
+        case 'with': if (s.as) locals.add(s.as); collectNames(s.body, locals, globals); break;
         case 'global': s.names.forEach(n => globals.add(n)); break;
         case 'import': s.mods.forEach(([m, a]) => locals.add(a || m)); break;
         case 'from': if (s.names !== '*') s.names.forEach(([m, a]) => locals.add(a || m)); break;
@@ -772,7 +1037,9 @@
       snap: opts.snap !== false,
       frame: null,      // текущий вызов функции: { def, depth }
       depth: 0,
-      trace: opts.trace ? [] : null
+      trace: opts.trace ? [] : null,
+      files: Object.assign(Object.create(null), opts.files || {}),   // «диск» для open(): имя → текст
+      curExc: null
     };
     ctx.globals = ctx.vars;
     Object.assign(ctx.builtins, BUILTINS);
@@ -803,14 +1070,16 @@
 
   function step(ctx, line) {
     if (++ctx.steps > ctx.maxSteps) {
-      throw new PyError('программа сделала больше ' + ctx.maxSteps + ' шагов — возможно, бесконечный цикл. Проверьте, меняется ли переменная в условии while', line);
+      const e = new PyError('программа сделала больше ' + ctx.maxSteps + ' шагов — возможно, бесконечный цикл. Проверьте, меняется ли переменная в условии while', line);
+      e.fatal = true;
+      throw e;
     }
     const st = ctx.snap ? { line, vars: snapshot(ctx), out: ctx.out.join('') } : { line };
     if (ctx.trace) ctx.trace.push(st);
     return st;
   }
 
-  function fail(ctx, msg) { return new PyError(msg, ctx.line); }
+  function fail(ctx, msg, type) { return new PyError(msg, ctx.line, type); }
 
   function lookup(name, ctx, asFn) {
     if (name in ctx.vars) return ctx.vars[name];
@@ -838,9 +1107,24 @@
       }
       return fail(ctx, 'операция ' + op + ' не работает для ' + ta + ' и ' + tb);
     };
+    if (a instanceof PySet && b instanceof PySet && '|&-^'.includes(op)) {
+      const r = new PySet();
+      const inB = k => b.m.has(k), inA = k => a.m.has(k);
+      if (op === '|') { a.m.forEach((v, k) => r.m.set(k, v)); b.m.forEach((v, k) => r.m.set(k, v)); }
+      if (op === '&') a.m.forEach((v, k) => { if (inB(k)) r.m.set(k, v); });
+      if (op === '-') a.m.forEach((v, k) => { if (!inB(k)) r.m.set(k, v); });
+      if (op === '^') { a.m.forEach((v, k) => { if (!inB(k)) r.m.set(k, v); }); b.m.forEach((v, k) => { if (!inA(k)) r.m.set(k, v); }); }
+      return r;
+    }
+    if ('|&^'.includes(op)) {
+      if (!isIntLike(a) || !isIntLike(b)) throw fail(ctx, 'операция ' + op + ' работает с целыми числами и множествами, а не с ' + ta + ' и ' + tb);
+      return op === '|' ? (+a | +b) : op === '&' ? (+a & +b) : (+a ^ +b);
+    }
+    if (a && a.pyOp) { const r = a.pyOp(op, b, ctx); if (r !== undefined) return r; }
     if (op === '+') {
       if (typeof a === 'string' && typeof b === 'string') return a + b;
       if (Array.isArray(a) && Array.isArray(b)) return a.concat(b);
+      if (a instanceof PyTuple && b instanceof PyTuple) return new PyTuple(a.items.concat(b.items));
       if (!isNum(a) || !isNum(b)) throw bad();
       return mkNum(numVal(a) + numVal(b), isFloat(a) || isFloat(b));
     }
@@ -848,6 +1132,7 @@
       if (typeof a === 'string' && isIntLike(b)) return a.repeat(Math.max(0, +b));
       if (isIntLike(a) && typeof b === 'string') return b.repeat(Math.max(0, +a));
       if (Array.isArray(a) && isIntLike(b)) { let r = []; for (let i = 0; i < b; i++) r = r.concat(a); return r; }
+      if (a instanceof PyTuple && isIntLike(b)) { let r = []; for (let i = 0; i < b; i++) r = r.concat(a.items); return new PyTuple(r); }
     }
     if (!isNum(a) || !isNum(b)) throw bad();
     const x = numVal(a), y = numVal(b), f = isFloat(a) || isFloat(b);
@@ -855,7 +1140,7 @@
       case '-': return mkNum(x - y, f);
       case '*': return mkNum(x * y, f);
       case '/':
-        if (y === 0) throw fail(ctx, 'деление на ноль');
+        if (y === 0) throw fail(ctx, 'деление на ноль', 'ZeroDivisionError');
         return new PyFloat(x / y);
       case '//':
         if (y === 0) throw fail(ctx, 'деление на ноль');
@@ -878,6 +1163,7 @@
     }
     if (Array.isArray(c)) return c.some(v => pyEq(v, x));
     if (c instanceof PyTuple) return c.items.some(v => pyEq(v, x));
+    if (c instanceof PyDict || c instanceof PySet) return c.m.has(keyOf(x, ctx));
     if (c instanceof PyRange) {
       if (!isNum(x) || !Number.isInteger(numVal(x))) return false;
       const v = numVal(x), r = c;
@@ -895,7 +1181,18 @@
       case 'not in': return !contains(b, a, ctx);
     }
     let x, y;
-    if (isNum(a) && isNum(b)) { x = numVal(a); y = numVal(b); }
+    const seqA = Array.isArray(a) ? a : a instanceof PyTuple ? a.items : null, seqB = Array.isArray(b) ? b : b instanceof PyTuple ? b.items : null;
+    if (seqA && seqB && Array.isArray(a) === Array.isArray(b)) {
+      for (let i = 0; i < Math.min(seqA.length, seqB.length); i++) {
+        if (pyEq(seqA[i], seqB[i])) continue;
+        return compare(op.replace('=', ''), seqA[i], seqB[i], ctx);
+      }
+      x = seqA.length; y = seqB.length;
+    } else if (a instanceof PySet && b instanceof PySet && (op === '<=' || op === '>=')) {
+      const [p, q] = op === '<=' ? [a, b] : [b, a];
+      return Array.from(p.m.keys()).every(k => q.m.has(k));
+    } else if (a && a.pyCmp && typeName(a) === typeName(b)) { x = a.pyCmp(); y = b.pyCmp(); }
+    else if (isNum(a) && isNum(b)) { x = numVal(a); y = numVal(b); }
     else if (typeof a === 'string' && typeof b === 'string') { x = a; y = b; }
     else {
       const ta = typeName(a), tb = typeName(b);
@@ -916,6 +1213,9 @@
     if (Array.isArray(v)) return v;
     if (v instanceof PyTuple) return v.items;
     if (v instanceof PyRange) return v;
+    if (v instanceof PyDict) return Array.from(v.m.values()).map(e => e[0]);
+    if (v instanceof PySet) return Array.from(v.m.values());
+    if (v && v.pyIter) return v.pyIter(ctx);
     let msg = 'по объекту типа ' + typeName(v) + ' нельзя пройти циклом';
     if (forLoop && isNum(v)) msg += ' — может быть, нужно range(' + repr(v) + ')?';
     throw fail(ctx, msg);
@@ -925,7 +1225,7 @@
     if (!isIntLike(i)) throw fail(ctx, 'индекс должен быть целым числом, а не ' + typeName(i));
     let n = +i;
     if (n < 0) n += len;
-    if (n < 0 || n >= len) throw fail(ctx, 'индекс ' + i + ' вне диапазона (длина ' + len + ')');
+    if (n < 0 || n >= len) throw fail(ctx, 'индекс ' + i + ' вне диапазона (длина ' + len + ')', 'IndexError');
     return n;
   }
 
@@ -945,8 +1245,17 @@
     return r;
   }
 
+  function dictGet(d, k, ctx) {
+    const e = d.m.get(keyOf(k, ctx));
+    if (!e) throw fail(ctx, 'в словаре нет ключа ' + repr(k), 'KeyError');
+    return e[1];
+  }
   function getIndex(obj, idxNode, ctx) {
     let items, kind;
+    if (obj instanceof PyDict) {
+      if (idxNode.k === 'slice') throw fail(ctx, 'у словаря нет срезов — обращайтесь по ключу: d["ключ"]');
+      return dictGet(obj, evaluate(idxNode, ctx), ctx);
+    }
     if (typeof obj === 'string') { items = Array.from(obj); kind = 'str'; }
     else if (Array.isArray(obj)) { items = obj; kind = 'list'; }
     else if (obj instanceof PyTuple) { items = obj.items; kind = 'tuple'; }
@@ -979,9 +1288,13 @@
 
   function assign(t, v, ctx) {
     if (t.k === 'name') { setVar(t.v, v, ctx); return; }
+    if (t.k === 'attr') { setAttr(evaluate(t.obj, ctx), t.name, v, ctx); return; }
     if (t.k === 'index') {
       const obj = evaluate(t.obj, ctx);
-      if (!Array.isArray(obj)) throw fail(ctx, 'менять элементы можно только у списка, а не у ' + typeName(obj));
+      if (obj instanceof PyDict) { const k = evaluate(t.idx, ctx); obj.m.set(keyOf(k, ctx), [k, v]); return; }
+      if (obj instanceof PyTuple) throw fail(ctx, 'кортеж (tuple) нельзя изменить — он неизменяемый. Нужен изменяемый — используйте список');
+      if (typeof obj === 'string') throw fail(ctx, 'строку нельзя изменить по индексу — она неизменяемая. Соберите новую строку: s = s[:i] + "x" + s[i + 1:]');
+      if (!Array.isArray(obj)) throw fail(ctx, 'менять элементы можно только у списка и словаря, а не у ' + typeName(obj));
       if (t.idx.k === 'slice') throw fail(ctx, 'присваивание срезу не поддерживается');
       obj[toIndex(evaluate(t.idx, ctx), obj.length, ctx)] = v;
       return;
@@ -996,28 +1309,67 @@
   }
 
   function formatSpec(v, spec, ctx) {
-    if (!spec) return str(v);
-    let m = /^\.(\d+)f$/.exec(spec);
-    if (m) {
-      if (!isNum(v)) throw fail(ctx, 'формат .' + m[1] + 'f работает только с числами');
-      return numVal(v).toFixed(+m[1]);
+    if (!spec) return str(v, ctx);
+    const m = /^(?:(.)?([<>^]))?([+-])?(0)?(\d+)?(,)?(?:\.(\d+))?([fdse%])?$/.exec(spec);
+    if (!m) throw fail(ctx, 'непонятный формат «' + spec + '» — например: {x:.2f}, {x:>8}, {x:,}', 'ValueError');
+    let [, fill, align, sign, zero, width, comma, prec, type] = m;
+    let s, numeric = isNum(v);
+    if (type === 'f' || type === '%' || (prec !== undefined && numeric && type !== 's')) {
+      if (!numeric) throw fail(ctx, 'формат .' + (prec || 6) + 'f работает только с числами', 'ValueError');
+      let x = numVal(v) * (type === '%' ? 100 : 1);
+      s = x.toFixed(prec === undefined ? 6 : +prec);
+      if (comma) { const [i, f] = s.split('.'); s = i.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f !== undefined ? '.' + f : ''); }
+      if (type === '%') s += '%';
+    } else if (type === 'd') {
+      if (!isIntLike(v)) throw fail(ctx, 'формат d — только для целых чисел', 'ValueError');
+      s = String(+v);
+      if (comma) s = s.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    } else if (type === 'e') {
+      s = numVal(v).toExponential(prec === undefined ? 6 : +prec).replace(/e([+-])(\d)$/, 'e$10$2');
+    } else {
+      s = prec !== undefined && typeof v === 'string' ? v.slice(0, +prec) : str(v, ctx);
+      if (comma && isIntLike(v)) s = s.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     }
-    if (spec === 'd' && isIntLike(v)) return String(+v);
-    m = /^([<>^])?(\d+)$/.exec(spec);
-    if (m) {
-      const s = str(v), w = +m[2], al = m[1] || (isNum(v) ? '>' : '<');
-      if (s.length >= w) return s;
-      const pad = w - s.length;
-      if (al === '<') return s + ' '.repeat(pad);
-      if (al === '>') return ' '.repeat(pad) + s;
-      return ' '.repeat(Math.floor(pad / 2)) + s + ' '.repeat(Math.ceil(pad / 2));
+    if (sign === '+' && numeric && numVal(v) >= 0) s = '+' + s;
+    const w = width ? +width : 0;
+    if (s.length >= w) return s;
+    const pad = w - s.length;
+    if (zero && !align && numeric) {
+      const neg = /^[+-]/.test(s) ? s[0] : '';
+      return neg + '0'.repeat(pad) + s.slice(neg.length);
     }
-    return str(v);
+    fill = fill || ' ';
+    align = align || (numeric ? '>' : '<');
+    if (align === '<') return s + fill.repeat(pad);
+    if (align === '>') return fill.repeat(pad) + s;
+    return fill.repeat(Math.floor(pad / 2)) + s + fill.repeat(Math.ceil(pad / 2));
   }
 
-  function sortList(a, reverse, ctx) {
-    a.sort((x, y) => (compare('<', x, y, ctx) ? -1 : compare('<', y, x, ctx) ? 1 : 0));
-    if (reverse) a.reverse();
+  // "Привет, {}! Тебе {0} лет, {name}, {:.2f}".format(...)
+  function strFormat(fmt, args, kw, ctx) {
+    let auto = 0;
+    return fmt.replace(/\{\{|\}\}|\{([^{}]*)\}/g, (m, body) => {
+      if (m === '{{') return '{';
+      if (m === '}}') return '}';
+      const c = body.indexOf(':');
+      const field = c < 0 ? body : body.slice(0, c), spec = c < 0 ? '' : body.slice(c + 1);
+      let v;
+      if (field === '') { if (auto >= args.length) throw fail(ctx, 'format(): не хватает значений для {}', 'IndexError'); v = args[auto++]; }
+      else if (/^\d+$/.test(field)) { if (+field >= args.length) throw fail(ctx, 'format(): нет значения номер ' + field, 'IndexError'); v = args[+field]; }
+      else { if (!(field in kw)) throw fail(ctx, 'format(): не передано значение ' + field, 'KeyError'); v = kw[field]; }
+      return formatSpec(v, spec, ctx);
+    });
+  }
+
+  function sortList(a, reverse, ctx, key) {
+    if (key !== undefined && key !== null && !(key instanceof PyFunc)) throw fail(ctx, 'key= — это функция, например key=len или key=lambda x: x[1]');
+    const dec = a.map((v, i) => [key ? key.fn([v], {}, ctx) : v, i, v]);
+    // как в Python: сортировка устойчивая, reverse не переставляет равные элементы
+    dec.sort((x, y) => {
+      const c = compare('<', x[0], y[0], ctx) ? -1 : compare('<', y[0], x[0], ctx) ? 1 : 0;
+      return c === 0 ? x[1] - y[1] : reverse ? -c : c;
+    });
+    dec.forEach((d, i) => { a[i] = d[2]; });
     return a;
   }
 
@@ -1026,11 +1378,23 @@
       if (args.length !== n) throw fail(ctx, 'метод ' + name + '() ожидает ' + n + ' аргумент(а)');
     };
     const kws = Object.keys(kw);
-    if (kws.length && !(Array.isArray(obj) && name === 'sort' && kws.every(k => k === 'reverse'))) {
-      throw fail(ctx, 'метод ' + name + '() не принимает именованных аргументов');
-    }
+    const kwOk = (Array.isArray(obj) && name === 'sort' && kws.every(k => k === 'reverse' || k === 'key')) || (typeof obj === 'string' && name === 'format');
+    if (kws.length && !kwOk) throw fail(ctx, 'метод ' + name + '() не принимает именованных аргументов');
+    const range = (a, b) => { if (args.length < a || args.length > b) throw fail(ctx, 'метод ' + name + '() ожидает от ' + a + ' до ' + b + ' аргументов'); };
     if (typeof obj === 'string') {
+      const padArgs = () => { range(1, 2); if (!isIntLike(args[0])) throw fail(ctx, name + '(): ширина — целое число'); const f = args.length > 1 ? str(args[1]) : ' '; if (f.length !== 1) throw fail(ctx, name + '(): заполнитель — один символ'); return [+args[0], f]; };
       switch (name) {
+        case 'format': return strFormat(obj, args, kw, ctx);
+        case 'ljust': { const [w, f] = padArgs(); return obj + f.repeat(Math.max(0, w - obj.length)); }
+        case 'rjust': { const [w, f] = padArgs(); return f.repeat(Math.max(0, w - obj.length)) + obj; }
+        case 'center': { const [w, f] = padArgs(); const p = Math.max(0, w - obj.length); return f.repeat(Math.floor(p / 2)) + obj + f.repeat(Math.ceil(p / 2)); }
+        case 'zfill': { need(1); const w = +args[0], neg = /^[+-]/.test(obj) ? obj[0] : ''; return neg + '0'.repeat(Math.max(0, w - obj.length)) + obj.slice(neg.length); }
+        case 'index': { need(1); const i = obj.indexOf(str(args[0])); if (i < 0) throw fail(ctx, 'подстрока ' + repr(args[0]) + ' не найдена', 'ValueError'); return i; }
+        case 'rfind': need(1); return obj.lastIndexOf(str(args[0]));
+        case 'isspace': need(0); return obj.length > 0 && /^\s+$/.test(obj);
+        case 'isalnum': need(0); return obj.length > 0 && /^[\p{L}\p{N}]+$/u.test(obj);
+        case 'swapcase': need(0); return Array.from(obj).map(c => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase())).join('');
+        case 'splitlines': need(0); return obj.split(/\r?\n/).filter((x, i, a) => i < a.length - 1 || x !== '');
         case 'upper': need(0); return obj.toUpperCase();
         case 'lower': need(0); return obj.toLowerCase();
         case 'strip': need(0); return obj.trim();
@@ -1053,7 +1417,20 @@
         case 'find': need(1); return obj.indexOf(str(args[0]));
         case 'startswith': need(1); return obj.startsWith(str(args[0]));
         case 'endswith': need(1); return obj.endsWith(str(args[0]));
-        case 'split': return args.length ? obj.split(str(args[0])) : obj.trim().split(/\s+/).filter(Boolean);
+        case 'split': {
+          // split(разделитель, сколько_раз): "a b c".split(" ", 1) → ['a', 'b c']
+          const max = args.length > 1 ? +args[1] : -1;
+          if (!args.length || args[0] === null) {
+            const parts = obj.trim().split(/\s+/).filter(Boolean);
+            if (max < 0 || parts.length <= max + 1) return parts;
+            const head = parts.slice(0, max), rest = obj.trim().replace(new RegExp('^(\\S+\\s+){' + max + '}'), '');
+            return head.concat([rest]);
+          }
+          const sep = str(args[0]);
+          if (sep === '') throw fail(ctx, 'split(""): разделитель не может быть пустым', 'ValueError');
+          const parts = obj.split(sep);
+          return max < 0 || parts.length <= max + 1 ? parts : parts.slice(0, max).concat([parts.slice(max).join(sep)]);
+        }
       }
     }
     if (Array.isArray(obj)) {
@@ -1077,7 +1454,7 @@
           return null;
         }
         case 'reverse': need(0); obj.reverse(); return null;
-        case 'sort': need(0); sortList(obj, truthy(kw.reverse === undefined ? false : kw.reverse), ctx); return null;
+        case 'sort': need(0); sortList(obj, truthy(kw.reverse === undefined ? false : kw.reverse), ctx, kw.key); return null;
         case 'clear': need(0); obj.length = 0; return null;
         case 'pop':
           if (!obj.length) throw fail(ctx, 'нельзя взять элемент из пустого списка');
@@ -1086,24 +1463,79 @@
         case 'index': {
           need(1);
           const i = obj.findIndex(v => pyEq(v, args[0]));
-          if (i < 0) throw fail(ctx, repr(args[0]) + ' нет в списке');
+          if (i < 0) throw fail(ctx, repr(args[0]) + ' нет в списке', 'ValueError');
           return i;
         }
       }
     }
-    throw fail(ctx, 'у объекта типа ' + typeName(obj) + ' нет метода ' + name + '()');
+    if (obj instanceof PyTuple) {
+      switch (name) {
+        case 'count': need(1); return obj.items.filter(v => pyEq(v, args[0])).length;
+        case 'index': { need(1); const i = obj.items.findIndex(v => pyEq(v, args[0])); if (i < 0) throw fail(ctx, repr(args[0]) + ' нет в кортеже', 'ValueError'); return i; }
+      }
+      if (['append', 'remove', 'insert', 'pop', 'sort', 'extend'].includes(name)) throw fail(ctx, 'у кортежа нет метода ' + name + '() — кортеж неизменяемый. Нужно менять — используйте список', 'AttributeError');
+    }
+    if (obj instanceof PyDict) {
+      const entries = () => Array.from(obj.m.values());
+      switch (name) {
+        case 'keys': need(0); return entries().map(e => e[0]);
+        case 'values': need(0); return entries().map(e => e[1]);
+        case 'items': need(0); return entries().map(e => new PyTuple([e[0], e[1]]));
+        case 'get': { range(1, 2); const e = obj.m.get(keyOf(args[0], ctx)); return e ? e[1] : args.length > 1 ? args[1] : null; }
+        case 'pop': {
+          range(1, 2);
+          const k = keyOf(args[0], ctx), e = obj.m.get(k);
+          if (!e) { if (args.length > 1) return args[1]; throw fail(ctx, 'в словаре нет ключа ' + repr(args[0]), 'KeyError'); }
+          obj.m.delete(k);
+          return e[1];
+        }
+        case 'setdefault': { range(1, 2); const k = keyOf(args[0], ctx); if (!obj.m.has(k)) obj.m.set(k, [args[0], args.length > 1 ? args[1] : null]); return obj.m.get(k)[1]; }
+        case 'update': {
+          need(1);
+          if (args[0] instanceof PyDict) args[0].m.forEach((e, k) => obj.m.set(k, [e[0], e[1]]));
+          else Array.from(seqOf(args[0], ctx)).forEach(p => { const it = Array.from(seqOf(p, ctx)); obj.m.set(keyOf(it[0], ctx), [it[0], it[1]]); });
+          return null;
+        }
+        case 'clear': need(0); obj.m.clear(); return null;
+        case 'copy': { need(0); const d = new PyDict(); obj.m.forEach((e, k) => d.m.set(k, [e[0], e[1]])); return d; }
+      }
+      if (name === 'append' || name === 'add') throw fail(ctx, 'у словаря нет метода ' + name + '() — новое значение добавляют так: d[ключ] = значение', 'AttributeError');
+    }
+    if (obj instanceof PySet) {
+      const other = () => { need(1); const r = new PySet(); Array.from(seqOf(args[0], ctx)).forEach(x => r.m.set(keyOf(x, ctx), x)); return r; };
+      switch (name) {
+        case 'add': need(1); obj.m.set(keyOf(args[0], ctx), args[0]); return null;
+        case 'remove': { need(1); const k = keyOf(args[0], ctx); if (!obj.m.has(k)) throw fail(ctx, 'элемента ' + repr(args[0]) + ' нет в множестве', 'KeyError'); obj.m.delete(k); return null; }
+        case 'discard': need(1); obj.m.delete(keyOf(args[0], ctx)); return null;
+        case 'pop': { need(0); if (!obj.m.size) throw fail(ctx, 'множество пустое', 'KeyError'); const [k, v] = obj.m.entries().next().value; obj.m.delete(k); return v; }
+        case 'clear': need(0); obj.m.clear(); return null;
+        case 'copy': { need(0); const r = new PySet(); obj.m.forEach((v, k) => r.m.set(k, v)); return r; }
+        case 'union': return binop('|', obj, other(), ctx);
+        case 'intersection': return binop('&', obj, other(), ctx);
+        case 'difference': return binop('-', obj, other(), ctx);
+        case 'symmetric_difference': return binop('^', obj, other(), ctx);
+        case 'issubset': return compare('<=', obj, other(), ctx);
+        case 'issuperset': return compare('>=', obj, other(), ctx);
+        case 'update': { const o = other(); o.m.forEach((v, k) => obj.m.set(k, v)); return null; }
+      }
+      if (name === 'append') throw fail(ctx, 'у множества нет append() — элемент добавляют методом add()', 'AttributeError');
+    }
+    throw fail(ctx, 'у объекта типа ' + typeName(obj) + ' нет метода ' + name + '()', 'AttributeError');
   }
 
   // Генератор списка. Переменные цикла, как в Python 3, не «вытекают» наружу.
   // Каждый элемент — шаг программы, чтобы бесконечные и огромные списки останавливались лимитом шагов.
   function listComp(n, ctx) {
     const scope = ctx.vars, saved = n.names.map(v => [v, Object.prototype.hasOwnProperty.call(scope, v), scope[v]]);
-    const out = [];
+    const out = n.k === 'dictcomp' ? new PyDict() : n.k === 'setcomp' ? new PySet() : [];
     try {
       for (const v of Array.from(seqOf(evaluate(n.iter, ctx), ctx, true))) {
         if (++ctx.steps > ctx.maxSteps) step(ctx, n.line);
         if (n.names.length > 1) assign(forTuple(n.names), v, ctx); else scope[n.names[0]] = v;
-        if (!n.cond || truthy(evaluate(n.cond, ctx))) out.push(evaluate(n.elt, ctx));
+        if (n.cond && !truthy(evaluate(n.cond, ctx))) continue;
+        if (n.k === 'dictcomp') { const k = evaluate(n.key, ctx); out.m.set(keyOf(k, ctx), [k, evaluate(n.elt, ctx)]); }
+        else if (n.k === 'setcomp') { const x = evaluate(n.elt, ctx); out.m.set(keyOf(x, ctx), x); }
+        else out.push(evaluate(n.elt, ctx));
       }
     } finally {
       saved.forEach(([v, had, old]) => { if (had) scope[v] = old; else delete scope[v]; });
@@ -1119,7 +1551,31 @@
       case 'name': return lookup(n.v, ctx, false);
       case 'tuple': return new PyTuple(n.items.map(x => evaluate(x, ctx)));
       case 'list': return n.items.map(x => evaluate(x, ctx));
-      case 'listcomp': return listComp(n, ctx);
+      case 'listcomp':
+      case 'dictcomp':
+      case 'setcomp': return listComp(n, ctx);
+      case 'dict': {
+        const d = new PyDict();
+        n.items.forEach(([kn, vn]) => { const k = evaluate(kn, ctx); d.m.set(keyOf(k, ctx), [k, evaluate(vn, ctx)]); });
+        return d;
+      }
+      case 'set': {
+        const st = new PySet();
+        n.items.forEach(x => { const v = evaluate(x, ctx); st.m.set(keyOf(v, ctx), v); });
+        return st;
+      }
+      case 'lambda': {
+        const scope = ctx.vars;
+        const f = new PyFunc('<lambda>', (args, kw, cx) => {
+          if (args.length !== n.params.length) throw fail(cx, 'lambda ожидает ' + n.params.length + ' аргумент(а), а получила ' + args.length);
+          const local = Object.create(scope);
+          n.params.forEach((p, i) => { local[p] = args[i]; });
+          const saved = cx.vars;
+          cx.vars = local;
+          try { return evaluate(n.body, cx); } finally { cx.vars = saved; }
+        });
+        return f;
+      }
       case 'fstr': return n.parts.map(p => (typeof p === 'string' ? p : formatSpec(evaluate(p.e, ctx), p.spec, ctx))).join('');
       case 'or': { const a = evaluate(n.a, ctx); return truthy(a) ? a : evaluate(n.b, ctx); }
       case 'and': { const a = evaluate(n.a, ctx); return truthy(a) ? evaluate(n.b, ctx) : a; }
@@ -1144,15 +1600,95 @@
       case 'index': return getIndex(evaluate(n.obj, ctx), n.idx, ctx);
       case 'attr': {
         const o = evaluate(n.obj, ctx);
-        if (o instanceof PyModule) return moduleAttr(o, n.name, ctx);
-        throw fail(ctx, 'обращение .' + n.name + ' без вызова не поддерживается');
+        const v = getAttr(o, n.name, ctx);
+        if (v === undefined && callMethodExists(o, n.name)) {
+          const name = n.name;
+          return B(name, (args, kw, cx) => callMethod(o, name, args, kw, cx));
+        }
+        if (v === undefined) throw fail(ctx, 'у ' + typeName(o) + ' нет атрибута ' + n.name + (callMethodExists(o, n.name) ? ' — это метод, нужны скобки: .' + n.name + '()' : ''), 'AttributeError');
+        return v;
       }
       case 'call': {
         const c = prepCall(n, ctx);
+        if (c.cls) return instantiate(c.cls, c.args, c.kw, ctx);
         return c.obj !== undefined ? callMethod(c.obj, n.fn.name, c.args, c.kw, ctx) : c.f.fn(c.args, c.kw, ctx);
       }
     }
     throw fail(ctx, 'неизвестное выражение');
+  }
+
+  // ---------------------------------------------------------------- атрибуты и объекты
+  // self.__secret внутри класса Account хранится как _Account__secret — снаружи obj.__secret не найдётся (как в Python)
+  function mangle(name, ctx) {
+    if (!/^__/.test(name) || /__$/.test(name)) return name;
+    const cls = ctx.frame && ctx.frame.cls;
+    return '_' + (cls ? cls.name : '') + name;
+  }
+  function bind(f, self) {
+    const b = new PyFunc(f.name, (args, kw, cx) => f.fn([self].concat(args), kw, cx), f.user);
+    b.self = self; b.defaults = f.defaults; b.cls = f.cls;
+    return b;
+  }
+  const METHODS = {
+    str: 'upper lower strip lstrip rstrip capitalize title isupper islower join isdigit isalpha replace count find startswith endswith split format ljust rjust center zfill index rfind isspace isalnum swapcase splitlines',
+    list: 'append copy extend insert remove reverse sort clear pop count index',
+    dict: 'keys values items get pop setdefault update clear copy',
+    set: 'add remove discard pop clear copy union intersection difference symmetric_difference issubset issuperset update',
+    tuple: 'count index'
+  };
+  const callMethodExists = (o, name) => { const ms = METHODS[typeName(o)]; return !!ms && ms.split(' ').includes(name); };
+  // значение атрибута или undefined
+  function getAttr(o, name, ctx) {
+    if (o instanceof PyModule) return moduleAttr(o, name, ctx);
+    if (o instanceof PyObject) {
+      const nm = mangle(name, ctx);
+      if (nm in o.attrs) return o.attrs[nm];
+      const v = classAttr(o.cls, nm);
+      if (v !== undefined) return v instanceof PyFunc && v.user ? bind(v, o) : v;
+      if (name === '__class__') return o.cls;
+      if (name === 'args' && isExcClass(o.cls)) return new PyTuple([]);
+      if (/^__\w*[^_]$/.test(name)) throw fail(ctx, 'атрибут ' + name + ' закрытый (начинается с __) — снаружи класса к нему обратиться нельзя. Добавьте метод, который его возвращает', 'AttributeError');
+      throw fail(ctx, 'у объекта ' + o.cls.name + ' нет атрибута ' + name, 'AttributeError');
+    }
+    if (o instanceof PyClass) {
+      if (name === '__name__') return o.name;
+      const v = classAttr(o, mangle(name, ctx));
+      if (v === undefined) throw fail(ctx, 'у класса ' + o.name + ' нет атрибута ' + name, 'AttributeError');
+      return v;
+    }
+    if (o instanceof PySuper) {
+      const v = classAttr(o.cls, name);
+      if (v instanceof PyFunc && v.user) return bind(v, o.self);
+      if (v !== undefined) return v;
+      if (name === '__init__') return B('__init__', args => { if (isExcClass(o.self.cls)) o.self.attrs.args = new PyTuple(args); return null; });
+      throw fail(ctx, 'у родительского класса нет ' + name, 'AttributeError');
+    }
+    if (o instanceof PyExc) { if (name === 'args') return new PyTuple(o.args); return undefined; }
+    if (o instanceof PyFunc && o.attrs && name in o.attrs) return o.attrs[name];
+    if (o && o.getattr) return o.getattr(name, ctx);
+    return undefined;
+  }
+  function setAttr(o, name, v, ctx) {
+    if (o instanceof PyObject) { o.attrs[mangle(name, ctx)] = v; return; }
+    if (o instanceof PyClass) { o.attrs[name] = v; return; }
+    throw fail(ctx, 'у ' + typeName(o) + ' нельзя менять атрибуты', 'AttributeError');
+  }
+  // Dog("Шарик") — создаём объект и вызываем __init__
+  function* instantiateGen(cls, args, kw, ctx) {
+    const obj = new PyObject(cls);
+    const init = classAttr(cls, '__init__');
+    if (init instanceof PyFunc) {
+      const r = init.user ? yield* invoke(bind(init, obj), args, kw, ctx) : init.fn([obj].concat(args), kw, ctx);
+      if (r !== null && r !== undefined) throw fail(ctx, '__init__ не должен возвращать значение (return без значения)');
+    } else if (isExcClass(cls)) obj.attrs.args = new PyTuple(args);
+    else if (args.length || Object.keys(kw).length) throw fail(ctx, 'у класса ' + cls.name + ' нет метода __init__, поэтому аргументы при создании не нужны');
+    return obj;
+  }
+  function instantiate(cls, args, kw, ctx) {
+    const g = instantiateGen(cls, args, kw, ctx);
+    let r;
+    while (!(r = g.next()).done);
+    return r.value;
   }
 
   // Аргументы вызова; *список раскладывается на отдельные аргументы
@@ -1163,14 +1699,18 @@
     const kwOf = () => { const kw = {}; for (const [k, v] of n.kw) kw[k] = evaluate(v, ctx); return kw; };
     if (n.fn.k === 'attr') {
       const obj = evaluate(n.fn.obj, ctx);
-      if (obj instanceof PyModule) {
-        const f = moduleAttr(obj, n.fn.name, ctx);
-        if (!(f instanceof PyFunc)) throw fail(ctx, obj.name + '.' + n.fn.name + ' — это не функция, скобки () не нужны');
+      const special = obj instanceof PyModule || obj instanceof PyObject || obj instanceof PyClass || obj instanceof PySuper || obj instanceof PyExc ||
+        (obj instanceof PyFunc && obj.attrs) || (obj && obj.getattr);
+      if (special) {
+        const f = getAttr(obj, n.fn.name, ctx);
+        if (f instanceof PyClass) return { cls: f, args: evalArgs(n.args, ctx), kw: kwOf() };
+        if (!(f instanceof PyFunc)) throw fail(ctx, typeName(obj) + '.' + n.fn.name + ' — это не функция, скобки () не нужны', 'TypeError');
         return { f, args: evalArgs(n.args, ctx), kw: kwOf() };
       }
       return { obj, args: evalArgs(n.args, ctx), kw: kwOf() };
     }
     const f = n.fn.k === 'name' ? lookup(n.fn.v, ctx, true) : evaluate(n.fn, ctx);
+    if (f instanceof PyClass) return { cls: f, args: evalArgs(n.args, ctx), kw: kwOf() };
     if (!(f instanceof PyFunc)) {
       throw fail(ctx, (n.fn.k === 'name' ? n.fn.v + ' — это ' : '') + typeName(f) + ', а не функция, его нельзя вызвать со скобками ()');
     }
@@ -1180,8 +1720,10 @@
   // Выражение на верхнем уровне строки: вызов своей функции выполняется пошагово (yield*),
   // чтобы трассировка и игры видели строки внутри неё. Вложенные вызовы выполняются целиком.
   function* evalTop(e, ctx) {
-    if (e.k === 'call' && (e.fn.k !== 'attr' || prepModule(e, ctx))) {
+    if (e.k === 'call') {
       const c = prepCall(e, ctx);
+      if (c.cls) return yield* instantiateGen(c.cls, c.args, c.kw, ctx);
+      if (c.obj !== undefined) return callMethod(c.obj, e.fn.name, c.args, c.kw, ctx);
       if (c.f.user) return yield* invoke(c.f, c.args, c.kw, ctx);
       return c.f.fn(c.args, c.kw, ctx);
     }
@@ -1204,6 +1746,7 @@
 
   function* invoke(f, args, kw, ctx) {
     const d = f.user, name = d.name, ps = d.params;
+    if (f.self !== undefined) args = [f.self].concat(args);
     if (args.length > ps.length) {
       throw fail(ctx, 'функция ' + name + '() принимает ' + ps.length + ' аргумент(а), а передано ' + args.length);
     }
@@ -1220,11 +1763,13 @@
       local[p.name] = f.defaults[i];
     });
     if (ctx.depth >= MAX_DEPTH) {
-      throw fail(ctx, 'слишком глубокая рекурсия (больше ' + MAX_DEPTH + ' вложенных вызовов) — проверьте, есть ли у функции ' + name + '() условие остановки');
+      const e = fail(ctx, 'слишком глубокая рекурсия (больше ' + MAX_DEPTH + ' вложенных вызовов) — проверьте, есть ли у функции ' + name + '() условие остановки', 'RecursionError');
+      e.fatal = true;
+      throw e;
     }
     const saved = { vars: ctx.vars, frame: ctx.frame, line: ctx.line };
     ctx.vars = local;
-    ctx.frame = { def: d };
+    ctx.frame = { def: d, cls: f.cls || null };
     ctx.depth++;
     let r;
     try {
@@ -1236,6 +1781,39 @@
       ctx.depth--;
     }
     return r instanceof Ret ? r.v : null;
+  }
+
+  // ---------------------------------------------------------------- исключения
+  // цепочка типов ошибки: ['ZeroDivisionError', 'ArithmeticError', 'Exception']
+  function excChain(e) {
+    const out = [];
+    if (e.exc instanceof PyObject) for (let c = e.exc.cls; c instanceof PyClass; c = c.base) out.push(c.name);
+    for (let t = e.exc instanceof PyObject ? excBase(e.exc.cls) : e.type; t; t = EXC_PARENT[t]) out.push(t);
+    if (!out.includes('Exception')) out.push('Exception');
+    return out;
+  }
+  function excMatches(v, e, ctx) {
+    const list = v instanceof PyTuple ? v.items : [v];
+    const chain = excChain(e);
+    return list.some(x => {
+      if (x instanceof PyFunc && x.isExc) return chain.includes(x.name);
+      if (x instanceof PyClass) return chain.includes(x.name);
+      throw fail(ctx, 'после except пишут тип ошибки, например: except ValueError:', 'TypeError');
+    });
+  }
+  // значение для «except … as e»
+  function excValue(e) { return e.exc || new PyExc(e.type, e.msg, [e.msg]); }
+  function makeRaise(v, ctx) {
+    if (v instanceof PyFunc && v.isExc) v = new PyExc(v.name, '', []);
+    else if (v instanceof PyClass && isExcClass(v)) v = instantiate(v, [], {}, ctx);
+    let type, msg;
+    if (v instanceof PyExc) { type = v.type; msg = v.msg; }
+    else if (v instanceof PyObject && isExcClass(v.cls)) { type = v.cls.name; msg = str(v, ctx); }
+    else throw fail(ctx, 'raise можно только исключение, например: raise ValueError("текст")', 'TypeError');
+    const err = new PyError(type + (msg ? ': ' + msg : ''), ctx.line, type);
+    err.exc = v;
+    err.msg = msg;
+    return err;
   }
 
   function* execBlock(body, ctx) {
@@ -1288,6 +1866,99 @@
         setVar(s.name, makeFunc(s, ctx), ctx);
         yield step(ctx, s.line);
         return;
+      case 'class': {
+        let base = null;
+        if (s.base) {
+          base = evaluate(s.base, ctx);
+          if (!(base instanceof PyClass) && !(base instanceof PyFunc && base.isExc)) throw fail(ctx, 'наследовать можно только от класса, а ' + typeName(base) + ' — не класс');
+        }
+        const ns = Object.create(null);
+        const saved = { vars: ctx.vars, frame: ctx.frame };
+        ctx.vars = ns;
+        ctx.frame = { def: { name: s.name, locals: new Set(), globals: new Set() }, cls: null };
+        try { yield* execBlock(s.body, ctx); } finally { ctx.vars = saved.vars; ctx.frame = saved.frame; }
+        const cls = new PyClass(s.name, base, ns);
+        for (const k of Object.keys(ns)) if (ns[k] instanceof PyFunc && ns[k].user) ns[k].cls = cls;
+        ctx.line = s.line;
+        setVar(s.name, cls, ctx);
+        yield step(ctx, s.line);
+        return;
+      }
+      case 'try': {
+        let r;
+        try {
+          try {
+            r = yield* execBlock(s.body, ctx);
+          } catch (e) {
+            if (!(e instanceof PyError) || e.fatal) throw e;
+            const hd = s.handlers.find(x => !x.types || excMatches(evaluate(x.types, ctx), e, ctx));
+            if (!hd) throw e;
+            ctx.line = hd.line;
+            if (hd.as) setVar(hd.as, excValue(e), ctx);
+            yield step(ctx, hd.line);
+            const savedExc = ctx.curExc;
+            ctx.curExc = e;
+            try { return yield* execBlock(hd.body, ctx); } finally { ctx.curExc = savedExc; }
+          }
+          if (s.orelse && !r) r = yield* execBlock(s.orelse, ctx);
+          return r;
+        } finally {
+          if (s.fin) {
+            const fr = yield* execBlock(s.fin, ctx);
+            if (fr) return fr;   // eslint-disable-line no-unsafe-finally
+          }
+        }
+      }
+      case 'raise': {
+        yield step(ctx, s.line);
+        if (!s.e) {
+          if (!ctx.curExc) throw fail(ctx, 'raise без исключения можно писать только внутри except', 'RuntimeError');
+          throw ctx.curExc;
+        }
+        throw makeRaise(evaluate(s.e, ctx), ctx);
+      }
+      case 'assert': {
+        const ok = truthy(evaluate(s.cond, ctx));
+        yield step(ctx, s.line);
+        if (!ok) {
+          const msg = s.msg ? str(evaluate(s.msg, ctx), ctx) : '';
+          throw makeRaise(new PyExc('AssertionError', msg, s.msg ? [msg] : []), ctx);
+        }
+        return;
+      }
+      case 'del':
+        for (const t of s.targets) {
+          if (t.k === 'name') {
+            if (!(t.v in ctx.vars)) throw fail(ctx, 'переменная ' + t.v + ' не определена', 'NameError');
+            delete ctx.vars[t.v];
+          } else if (t.k === 'attr') {
+            const o = evaluate(t.obj, ctx);
+            if (!(o instanceof PyObject) || !(mangle(t.name, ctx) in o.attrs)) throw fail(ctx, 'у объекта нет атрибута ' + t.name, 'AttributeError');
+            delete o.attrs[mangle(t.name, ctx)];
+          } else {
+            const o = evaluate(t.obj, ctx);
+            if (t.idx.k === 'slice') {
+              if (!Array.isArray(o)) throw fail(ctx, 'удалять срез можно только из списка');
+              const ev = x => (x ? +evaluate(x, ctx) : null);
+              const idx = sliceIdx(o.length, ev(t.idx.a), ev(t.idx.b), ev(t.idx.c), ctx).sort((a, b) => b - a);
+              idx.forEach(i => o.splice(i, 1));
+            } else if (Array.isArray(o)) o.splice(toIndex(evaluate(t.idx, ctx), o.length, ctx), 1);
+            else if (o instanceof PyDict) {
+              const k = evaluate(t.idx, ctx), kk = keyOf(k, ctx);
+              if (!o.m.has(kk)) throw fail(ctx, 'в словаре нет ключа ' + repr(k), 'KeyError');
+              o.m.delete(kk);
+            } else throw fail(ctx, 'del работает со списком и словарём, а не с ' + typeName(o));
+          }
+        }
+        yield step(ctx, s.line);
+        return;
+      case 'with': {
+        const v = evaluate(s.e, ctx);
+        if (s.as) setVar(s.as, v, ctx);
+        yield step(ctx, s.line);
+        try { return yield* execBlock(s.body, ctx); }
+        finally { if (v && v.close) v.close(); }
+      }
       case 'return': {
         const v = s.value ? yield* evalTop(s.value, ctx) : null;
         yield step(ctx, s.line);
@@ -1311,7 +1982,7 @@
           ctx.line = s.line;
           const c = truthy(evaluate(s.cond, ctx));
           yield step(ctx, s.line);
-          if (!c) return;
+          if (!c) return s.orelse ? yield* execBlock(s.orelse, ctx) : undefined;
           const r = yield* execBlock(s.body, ctx);
           if (r === 'break') return;
           if (r instanceof Ret) return r;
@@ -1338,6 +2009,7 @@
             if (r instanceof Ret) return r;
           }
         }
+        if (s.orelse) return yield* execBlock(s.orelse, ctx);
         return;
       }
     }
@@ -1356,12 +2028,19 @@
     }
   }
 
-  function minmax(name, args, ctx, sign) {
+  function minmax(name, args, ctx, sign, kw) {
+    for (const k of Object.keys(kw || {})) if (k !== 'key' && k !== 'default') throw fail(ctx, 'функция ' + name + '() не знает параметра ' + k);
+    const key = kw && kw.key;
+    if (key !== undefined && key !== null && !(key instanceof PyFunc)) throw fail(ctx, 'key= — это функция, например key=len');
     let items = args;
     if (args.length === 1) items = Array.from(seqOf(args[0], ctx));
-    if (!items.length) throw fail(ctx, name + '() от пустой последовательности');
-    let best = items[0];
-    for (const v of items.slice(1)) if (compare(sign, v, best, ctx)) best = v;
+    if (!items.length) {
+      if (kw && kw.default !== undefined) return kw.default;
+      throw fail(ctx, name + '() от пустой последовательности', 'ValueError');
+    }
+    const k = v => (key ? key.fn([v], {}, ctx) : v);
+    let best = items[0], bk = k(best);
+    for (const v of items.slice(1)) { const vk = k(v); if (compare(sign, vk, bk, ctx)) { best = v; bk = vk; } }
     return best;
   }
 
@@ -1379,7 +2058,7 @@
       const sep = kw.sep === undefined || kw.sep === null ? ' ' : kw.sep;
       const end = kw.end === undefined || kw.end === null ? '\n' : kw.end;
       if (typeof sep !== 'string' || typeof end !== 'string') throw fail(ctx, 'sep и end у print() должны быть строками');
-      ctx.out.push(args.map(str).join(sep) + end);
+      ctx.out.push(args.map(a => str(a, ctx)).join(sep) + end);
       return null;
     }),
     input: B('input', (args, kw, ctx) => {
@@ -1390,12 +2069,19 @@
     }),
     int: B('int', (args, kw, ctx) => {
       noKw('int', kw, ctx);
-      argCount('int', args, 0, 1, ctx);
+      argCount('int', args, 0, 2, ctx);
       if (!args.length) return 0;
       const v = args[0];
+      if (args.length === 2) {
+        // int("1011", 2) — из другой системы счисления
+        const base = +args[1], s = typeof v === 'string' ? v.trim().toLowerCase().replace(/^0[bxo]/, '') : '';
+        const digits = '0123456789abcdefghijklmnopqrstuvwxyz'.slice(0, base);
+        if (typeof v !== 'string' || base < 2 || base > 36 || !s || ![...s].every(c => digits.includes(c))) throw fail(ctx, 'int() не может превратить ' + repr(v) + ' в число по основанию ' + args[1], 'ValueError');
+        return parseInt(s, base);
+      }
       if (typeof v === 'string') {
         const s = v.trim();
-        if (!/^[+-]?\d+$/.test(s)) throw fail(ctx, 'int() не может превратить ' + reprStr(v) + ' в целое число');
+        if (!/^[+-]?\d+$/.test(s)) throw fail(ctx, 'int() не может превратить ' + reprStr(v) + ' в целое число', 'ValueError');
         return parseInt(s, 10);
       }
       if (isNum(v)) return Math.trunc(numVal(v));
@@ -1410,12 +2096,12 @@
         const s = v.trim().toLowerCase();
         if (/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/.test(s)) return new PyFloat(parseFloat(s));
         if (/^[+-]?inf(inity)?$/.test(s)) return new PyFloat(s[0] === '-' ? -Infinity : Infinity);
-        throw fail(ctx, 'float() не может превратить ' + reprStr(v) + ' в число');
+        throw fail(ctx, 'float() не может превратить ' + reprStr(v) + ' в число', 'ValueError');
       }
       if (isNum(v)) return new PyFloat(numVal(v));
       throw fail(ctx, 'float() не может превратить ' + typeName(v) + ' в число');
     }),
-    str: B('str', (args, kw, ctx) => { noKw('str', kw, ctx); argCount('str', args, 0, 1, ctx); return args.length ? str(args[0]) : ''; }),
+    str: B('str', (args, kw, ctx) => { noKw('str', kw, ctx); argCount('str', args, 0, 1, ctx); return args.length ? str(args[0], ctx) : ''; }),
     bool: B('bool', (args, kw, ctx) => { noKw('bool', kw, ctx); argCount('bool', args, 0, 1, ctx); return args.length ? truthy(args[0]) : false; }),
     len: B('len', (args, kw, ctx) => {
       noKw('len', kw, ctx);
@@ -1425,6 +2111,8 @@
       if (Array.isArray(v)) return v.length;
       if (v instanceof PyTuple) return v.items.length;
       if (v instanceof PyRange) return v.length;
+      if (v instanceof PyDict || v instanceof PySet) return v.m.size;
+      if (v instanceof PyObject) { const f = classAttr(v.cls, '__len__'); if (f instanceof PyFunc) return f.fn([v], {}, ctx); }
       throw fail(ctx, 'у объекта типа ' + typeName(v) + ' нет длины');
     }),
     abs: B('abs', (args, kw, ctx) => {
@@ -1433,12 +2121,12 @@
       if (!isNum(args[0])) throw fail(ctx, 'abs() работает только с числами');
       return mkNum(Math.abs(numVal(args[0])), isFloat(args[0]));
     }),
-    min: B('min', (args, kw, ctx) => { noKw('min', kw, ctx); return minmax('min', args, ctx, '<'); }),
-    max: B('max', (args, kw, ctx) => { noKw('max', kw, ctx); return minmax('max', args, ctx, '>'); }),
+    min: B('min', (args, kw, ctx) => minmax('min', args, ctx, '<', kw)),
+    max: B('max', (args, kw, ctx) => minmax('max', args, ctx, '>', kw)),
     sum: B('sum', (args, kw, ctx) => {
       noKw('sum', kw, ctx);
-      argCount('sum', args, 1, 1, ctx);
-      let s = 0;
+      argCount('sum', args, 1, 2, ctx);
+      let s = args.length > 1 ? args[1] : 0;
       for (const v of seqOf(args[0], ctx)) s = binop('+', s, v, ctx);
       return s;
     }),
@@ -1466,9 +2154,9 @@
       return args.length ? Array.from(seqOf(args[0], ctx)) : [];
     }),
     sorted: B('sorted', (args, kw, ctx) => {
-      for (const k of Object.keys(kw)) if (k !== 'reverse') throw fail(ctx, 'функция sorted() не знает параметра ' + k);
+      for (const k of Object.keys(kw)) if (k !== 'reverse' && k !== 'key') throw fail(ctx, 'функция sorted() не знает параметра ' + k);
       argCount('sorted', args, 1, 1, ctx);
-      return sortList(Array.from(seqOf(args[0], ctx)), truthy(kw.reverse === undefined ? false : kw.reverse), ctx);
+      return sortList(Array.from(seqOf(args[0], ctx)).slice(), truthy(kw.reverse === undefined ? false : kw.reverse), ctx, kw.key);
     }),
     reversed: B('reversed', (args, kw, ctx) => {
       noKw('reversed', kw, ctx);
@@ -1490,17 +2178,22 @@
     type: B('type', (args, kw, ctx) => {
       noKw('type', kw, ctx);
       argCount('type', args, 1, 1, ctx);
+      if (args[0] instanceof PyObject) return args[0].cls;
       const tn = typeName(args[0]);
       // type(5) == int — сравнение с самим типом, как в Python
-      return BUILTINS[tn] && BUILTINS[tn].isType ? BUILTINS[tn] : "<class '" + tn + "'>";
+      return BUILTINS[tn] && (BUILTINS[tn].isType || BUILTINS[tn].isExc) ? BUILTINS[tn] : "<class '" + tn + "'>";
     }),
     isinstance: B('isinstance', (args, kw, ctx) => {
       noKw('isinstance', kw, ctx);
       argCount('isinstance', args, 2, 2, ctx);
       const types = args[1] instanceof PyTuple ? args[1].items : [args[1]];
-      if (!types.every(x => x instanceof PyFunc && x.isType)) throw fail(ctx, 'isinstance(x, тип): второй аргумент — тип, например int');
-      const tn = typeName(args[0]);
-      return types.some(x => x.name === tn || (x.name === 'int' && tn === 'bool'));
+      if (!types.every(x => (x instanceof PyFunc && (x.isType || x.isExc)) || x instanceof PyClass)) throw fail(ctx, 'isinstance(x, тип): второй аргумент — тип или класс, например int');
+      const o = args[0], tn = typeName(o);
+      return types.some(x => {
+        if (x instanceof PyClass) { for (let c = o instanceof PyObject ? o.cls : null; c instanceof PyClass; c = c.base) if (c === x) return true; return false; }
+        if (x.isExc) return o instanceof PyExc ? excChain({ type: o.type }).includes(x.name) : o instanceof PyObject && excChain({ exc: o }).includes(x.name);
+        return x.name === tn || (x.name === 'int' && tn === 'bool');
+      });
     }),
     map: B('map', (args, kw, ctx) => {
       noKw('map', kw, ctx);
@@ -1525,9 +2218,106 @@
       noKw('divmod', kw, ctx);
       argCount('divmod', args, 2, 2, ctx);
       return new PyTuple([binop('//', args[0], args[1], ctx), binop('%', args[0], args[1], ctx)]);
+    }),
+    tuple: B('tuple', (args, kw, ctx) => { noKw('tuple', kw, ctx); argCount('tuple', args, 0, 1, ctx); return new PyTuple(args.length ? Array.from(seqOf(args[0], ctx)) : []); }),
+    dict: B('dict', (args, kw, ctx) => {
+      argCount('dict', args, 0, 1, ctx);
+      const d = new PyDict();
+      if (args.length) {
+        if (args[0] instanceof PyDict) args[0].m.forEach((e, k) => d.m.set(k, [e[0], e[1]]));
+        else Array.from(seqOf(args[0], ctx)).forEach(p => {
+          const it = Array.from(seqOf(p, ctx));
+          if (it.length !== 2) throw fail(ctx, 'dict() ожидает пары (ключ, значение)', 'ValueError');
+          d.m.set(keyOf(it[0], ctx), [it[0], it[1]]);
+        });
+      }
+      for (const k of Object.keys(kw)) d.m.set(keyOf(k, ctx), [k, kw[k]]);
+      return d;
+    }),
+    set: B('set', (args, kw, ctx) => {
+      noKw('set', kw, ctx);
+      argCount('set', args, 0, 1, ctx);
+      const r = new PySet();
+      if (args.length) Array.from(seqOf(args[0], ctx)).forEach(x => r.m.set(keyOf(x, ctx), x));
+      return r;
+    }),
+    any: B('any', (args, kw, ctx) => { noKw('any', kw, ctx); argCount('any', args, 1, 1, ctx); return Array.from(seqOf(args[0], ctx)).some(truthy); }),
+    all: B('all', (args, kw, ctx) => { noKw('all', kw, ctx); argCount('all', args, 1, 1, ctx); return Array.from(seqOf(args[0], ctx)).every(truthy); }),
+    filter: B('filter', (args, kw, ctx) => {
+      noKw('filter', kw, ctx);
+      argCount('filter', args, 2, 2, ctx);
+      const f = args[0];
+      if (f !== null && !(f instanceof PyFunc)) throw fail(ctx, 'filter(функция, последовательность)');
+      return Array.from(seqOf(args[1], ctx)).filter(x => truthy(f ? f.fn([x], {}, ctx) : x));
+    }),
+    pow: B('pow', (args, kw, ctx) => { noKw('pow', kw, ctx); argCount('pow', args, 2, 2, ctx); return binop('**', args[0], args[1], ctx); }),
+    bin: B('bin', (args, kw, ctx) => { argCount('bin', args, 1, 1, ctx); if (!isIntLike(args[0])) throw fail(ctx, 'bin() — только для целых чисел'); const n = +args[0]; return (n < 0 ? '-0b' : '0b') + Math.abs(n).toString(2); }),
+    hex: B('hex', (args, kw, ctx) => { argCount('hex', args, 1, 1, ctx); if (!isIntLike(args[0])) throw fail(ctx, 'hex() — только для целых чисел'); const n = +args[0]; return (n < 0 ? '-0x' : '0x') + Math.abs(n).toString(16); }),
+    oct: B('oct', (args, kw, ctx) => { argCount('oct', args, 1, 1, ctx); if (!isIntLike(args[0])) throw fail(ctx, 'oct() — только для целых чисел'); const n = +args[0]; return (n < 0 ? '-0o' : '0o') + Math.abs(n).toString(8); }),
+    hasattr: B('hasattr', (args, kw, ctx) => {
+      argCount('hasattr', args, 2, 2, ctx);
+      try { return getAttr(args[0], str(args[1]), ctx) !== undefined; } catch (e) { if (e instanceof PyError && !e.fatal) return false; throw e; }
+    }),
+    super: B('super', (args, kw, ctx) => {
+      const fr = ctx.frame;
+      if (!fr || !fr.cls || !fr.def.params || !fr.def.params.length) throw fail(ctx, 'super() пишут внутри метода класса, например: super().__init__(name)');
+      return new PySuper(fr.cls.base, ctx.vars[fr.def.params[0].name]);
+    }),
+    open: B('open', (args, kw, ctx) => {
+      argCount('open', args, 1, 2, ctx);
+      for (const k of Object.keys(kw)) if (k !== 'encoding' && k !== 'mode') throw fail(ctx, 'функция open() не знает параметра ' + k);
+      const name = str(args[0]), mode = args.length > 1 ? str(args[1]) : kw.mode !== undefined ? str(kw.mode) : 'r';
+      return new PyFile(name, mode, ctx);
     })
   };
-  ['int', 'float', 'str', 'bool', 'list', 'tuple', 'range'].forEach(n => { if (BUILTINS[n]) BUILTINS[n].isType = true; });
+  ['int', 'float', 'str', 'bool', 'list', 'tuple', 'range', 'dict', 'set'].forEach(n => { if (BUILTINS[n]) BUILTINS[n].isType = true; });
+  // встроенные исключения: raise ValueError("текст"), except ZeroDivisionError:
+  Object.keys(EXC_PARENT).forEach(name => {
+    const f = B(name, (args, kw, ctx) => { noKw(name, kw, ctx); return new PyExc(name, args.length ? str(args[0], ctx) : '', args); });
+    f.isExc = true;
+    BUILTINS[name] = f;
+  });
+
+  // ---------------------------------------------------------------- файлы: open() работает с «диском» ctx.files
+  class PyFile {
+    constructor(name, mode, ctx) {
+      if (!/^[rwa]b?$|^[rwa]\+?$/.test(mode)) throw fail(ctx, 'режим открытия файла: "r" — чтение, "w" — запись, "a" — дописать', 'ValueError');
+      this.pyType = 'file';
+      this.name = name; this.mode = mode[0]; this.ctx = ctx; this.closed = false; this.pos = 0;
+      if (this.mode === 'r' && !(name in ctx.files)) throw fail(ctx, 'нет файла ' + reprStr(name) + ' — проверьте имя файла', 'FileNotFoundError');
+      if (this.mode === 'w') ctx.files[name] = '';
+      if (this.mode === 'a' && !(name in ctx.files)) ctx.files[name] = '';
+    }
+    check(write) {
+      if (this.closed) throw fail(this.ctx, 'файл уже закрыт', 'ValueError');
+      if (write && this.mode === 'r') throw fail(this.ctx, 'файл открыт для чтения ("r") — в него нельзя писать. Откройте с режимом "w" или "a"', 'OSError');
+      if (!write && this.mode !== 'r') throw fail(this.ctx, 'файл открыт для записи — читать из него нельзя. Откройте с режимом "r"', 'OSError');
+    }
+    text() { return this.ctx.files[this.name]; }
+    close() { this.closed = true; }
+    pyRepr() { return "<файл '" + this.name + "'>"; }
+    pyIter() { this.check(false); const rest = this.text().slice(this.pos); this.pos = this.text().length; return rest.match(/[^\n]*\n|[^\n]+$/g) || []; }
+    getattr(name, ctx) {
+      const self = this;
+      const m = (fn) => B(name, (args, kw, cx) => fn(args, cx));
+      switch (name) {
+        case 'name': return this.name;
+        case 'closed': return this.closed;
+        case 'read': return m(() => { self.check(false); const r = self.text().slice(self.pos); self.pos = self.text().length; return r; });
+        case 'readline': return m(() => { self.check(false); const t = self.text(); let j = t.indexOf('\n', self.pos); j = j < 0 ? t.length : j + 1; const r = t.slice(self.pos, j); self.pos = j; return r; });
+        case 'readlines': return m(() => self.pyIter());
+        case 'write': return m((args, cx) => {
+          self.check(true);
+          if (args.length !== 1 || typeof args[0] !== 'string') throw fail(cx, 'write() записывает только строку — числа переведите через str()', 'TypeError');
+          cx.files[self.name] += args[0];
+          return args[0].length;
+        });
+        case 'writelines': return m((args, cx) => { self.check(true); Array.from(seqOf(args[0], cx)).forEach(x => { cx.files[self.name] += str(x); }); return null; });
+        case 'close': return m(() => { self.close(); return null; });
+      }
+      return undefined;
+    }
+  }
 
   // ---------------------------------------------------------------- модули math и random
   const num = (name, v, ctx) => {
@@ -1618,9 +2408,180 @@
       return null;
     })
   };
-  const MODULES = { math: new PyModule('math', MATH), random: new PyModule('random', RANDOM) };
+  // ---------------------------------------------------------------- datetime: date, datetime, timedelta
+  const DAY = 86400000;
+  const pad2 = n => String(n).padStart(2, '0');
+  class PyDelta {
+    constructor(ms) { this.pyType = 'timedelta'; this.ms = ms; }
+    get days() { return Math.floor(this.ms / DAY); }
+    pyStr() {
+      const d = this.days, rest = this.ms - d * DAY, h = Math.floor(rest / 3600000), mi = Math.floor(rest % 3600000 / 60000), se = Math.floor(rest % 60000 / 1000);
+      return (d ? d + (Math.abs(d) === 1 ? ' day, ' : ' days, ') : '') + h + ':' + pad2(mi) + ':' + pad2(se);
+    }
+    pyRepr() { return 'datetime.timedelta(days=' + this.days + ')'; }
+    pyEq(b) { return b instanceof PyDelta && b.ms === this.ms; }
+    pyCmp() { return this.ms; }
+    pyOp(op, b) {
+      if (b instanceof PyDelta && op === '+') return new PyDelta(this.ms + b.ms);
+      if (b instanceof PyDelta && op === '-') return new PyDelta(this.ms - b.ms);
+      return undefined;
+    }
+    getattr(name) {
+      if (name === 'days') return this.days;
+      if (name === 'seconds') return Math.floor((this.ms - this.days * DAY) / 1000);
+      if (name === 'total_seconds') return B(name, () => new PyFloat(this.ms / 1000));
+      return undefined;
+    }
+  }
+  class PyDate {
+    constructor(d, withTime) { this.pyType = withTime ? 'datetime' : 'date'; this.d = d; this.t = !!withTime; }
+    pyStr() {
+      const d = this.d, s = d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
+      return this.t ? s + ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()) + ':' + pad2(d.getUTCSeconds()) : s;
+    }
+    pyRepr() {
+      const d = this.d;
+      return 'datetime.' + this.pyType + '(' + [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()].concat(this.t ? [d.getUTCHours(), d.getUTCMinutes()] : []).join(', ') + ')';
+    }
+    pyEq(b) { return b instanceof PyDate && b.d.getTime() === this.d.getTime(); }
+    pyCmp() { return this.d.getTime(); }
+    pyOp(op, b) {
+      if (b instanceof PyDelta && (op === '+' || op === '-')) return new PyDate(new Date(this.d.getTime() + (op === '+' ? b.ms : -b.ms)), this.t);
+      if (b instanceof PyDate && op === '-') return new PyDelta(this.d.getTime() - b.d.getTime());
+      return undefined;
+    }
+    getattr(name, ctx) {
+      const d = this.d;
+      switch (name) {
+        case 'year': return d.getUTCFullYear();
+        case 'month': return d.getUTCMonth() + 1;
+        case 'day': return d.getUTCDate();
+        case 'hour': return d.getUTCHours();
+        case 'minute': return d.getUTCMinutes();
+        case 'second': return d.getUTCSeconds();
+        case 'weekday': return B(name, () => (d.getUTCDay() + 6) % 7);
+        case 'isoweekday': return B(name, () => d.getUTCDay() || 7);
+        case 'isoformat': return B(name, () => this.pyStr().replace(' ', 'T'));
+        case 'date': return B(name, () => new PyDate(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())), false));
+        case 'strftime': return B(name, (args, kw, cx) => {
+          const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+          const WD = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+          return str(args[0]).replace(/%([dmYyHMSBAj%])/g, (m, c) => ({
+            d: pad2(d.getUTCDate()), m: pad2(d.getUTCMonth() + 1), Y: String(d.getUTCFullYear()), y: pad2(d.getUTCFullYear() % 100),
+            H: pad2(d.getUTCHours()), M: pad2(d.getUTCMinutes()), S: pad2(d.getUTCSeconds()), B: MON[d.getUTCMonth()], A: WD[(d.getUTCDay() + 6) % 7],
+            j: String(Math.floor((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / DAY) + 1).padStart(3, '0'), '%': '%'
+          })[c]);
+        });
+      }
+      return undefined;
+    }
+  }
+  function mkDate(args, ctx, withTime) {
+    const n = withTime ? [3, 6] : [3, 3];
+    argCount(withTime ? 'datetime' : 'date', args, n[0], n[1], ctx);
+    const v = args.map(a => { if (!isIntLike(a)) throw fail(ctx, 'дата задаётся целыми числами: date(2027, 1, 15)'); return +a; });
+    const [y, mo, d, h = 0, mi = 0, se = 0] = v;
+    const dt = new Date(Date.UTC(y, mo - 1, d, h, mi, se));
+    if (mo < 1 || mo > 12 || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) throw fail(ctx, 'такой даты не существует: ' + v.slice(0, 3).join('.'), 'ValueError');
+    return new PyDate(dt, withTime);
+  }
+  const nowUTC = withTime => { const n = new Date(); return new PyDate(new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate(), withTime ? n.getHours() : 0, withTime ? n.getMinutes() : 0, withTime ? n.getSeconds() : 0)), withTime); };
+  const dateF = B('date', (args, kw, ctx) => { noKw('date', kw, ctx); return mkDate(args, ctx, false); });
+  dateF.attrs = { today: B('today', () => nowUTC(false)) };
+  const datetimeF = B('datetime', (args, kw, ctx) => { noKw('datetime', kw, ctx); return mkDate(args, ctx, true); });
+  datetimeF.attrs = { now: B('now', () => nowUTC(true)), today: B('today', () => nowUTC(true)) };
+  const timedeltaF = B('timedelta', (args, kw, ctx) => {
+    for (const k of Object.keys(kw)) if (!['days', 'hours', 'minutes', 'seconds', 'weeks'].includes(k)) throw fail(ctx, 'timedelta() не знает параметра ' + k);
+    const g = k => (kw[k] === undefined ? 0 : numVal(kw[k]));
+    const days = (args.length ? numVal(args[0]) : 0) + g('days') + 7 * g('weeks');
+    return new PyDelta(days * DAY + g('hours') * 3600000 + g('minutes') * 60000 + g('seconds') * 1000);
+  });
+  // ---------------------------------------------------------------- tkinter (учебная модель без настоящего окна)
+  // Виджеты запоминают настройки; окно рисует страница урока (js/course.js) по ctx.tk.root,
+  // нажатие кнопки вызывает её command уже после выполнения программы.
+  class TkWidget {
+    constructor(kind, parent, kw, ctx) {
+      this.pyType = kind; this.kind = kind; this.parent = parent; this.opts = {}; this.children = []; this.value = ''; this.place = null;
+      this.ctx = ctx;
+      this.config(kw);
+      if (parent && parent.children) parent.children.push(this);
+    }
+    config(kw) {
+      for (const k of Object.keys(kw)) {
+        if (!['text', 'command', 'bg', 'fg', 'font', 'width', 'height', 'background', 'foreground', 'padx', 'pady', 'justify', 'state', 'relief', 'show', 'textvariable'].includes(k)) throw fail(this.ctx, this.kind + ' не знает параметра ' + k, 'TypeError');
+        this.opts[k === 'background' ? 'bg' : k === 'foreground' ? 'fg' : k] = kw[k];
+      }
+    }
+    pyRepr() { return '<' + this.kind + '>'; }
+    getattr(name, ctx) {
+      const w = this;
+      const m = fn => B(name, (args, kw, cx) => fn(args, kw, cx));
+      const layout = how => m((args, kw) => { w.place = { how, kw: Object.fromEntries(Object.entries(kw).map(([k, v]) => [k, toJS(v)])) }; return null; });
+      switch (name) {
+        case 'pack': return layout('pack');
+        case 'grid': return layout('grid');
+        case 'config': case 'configure': return m((args, kw) => { w.config(kw); return null; });
+        case 'get':
+          if (w.kind !== 'Entry') break;
+          return m(() => w.value);
+        case 'insert':
+          if (w.kind !== 'Entry') break;
+          return m((args, kw, cx) => { const i = args[0] === 'end' ? w.value.length : +args[0]; w.value = w.value.slice(0, i) + str(args[1], cx) + w.value.slice(i); return null; });
+        case 'delete':
+          if (w.kind !== 'Entry') break;
+          return m(args => { const a = args[0] === 'end' ? w.value.length : +args[0], b = args.length > 1 ? (args[1] === 'end' ? w.value.length : +args[1]) : a + 1; w.value = w.value.slice(0, a) + w.value.slice(b); return null; });
+        case 'title': if (w.kind === 'Tk') return m(args => { w.opts.title = str(args[0]); return null; }); break;
+        case 'geometry': if (w.kind === 'Tk') return m(args => { w.opts.geometry = str(args[0]); return null; }); break;
+        case 'resizable': case 'focus': case 'focus_set': return m(() => null);
+        case 'mainloop': return m((args, kw, cx) => { cx.tk.ran = true; return null; });
+        case 'destroy': return m((args, kw, cx) => { if (w.kind === 'Tk') cx.tk.closed = true; return null; });
+        case 'cget': return m(args => (w.opts[str(args[0])] !== undefined ? w.opts[str(args[0])] : ''));
+      }
+      if (name in w.opts) return w.opts[name];
+      return undefined;
+    }
+  }
+  function tkModule(ctx) {
+    if (!ctx.tk) ctx.tk = { root: null, ran: false, closed: false, messages: [] };
+    const widget = kind => B(kind, (args, kw, cx) => {
+      if (kind === 'Tk') {
+        if (cx.tk.root) throw fail(cx, 'окно Tk() создают один раз', 'RuntimeError');
+        cx.tk.root = new TkWidget('Tk', null, {}, cx);
+        return cx.tk.root;
+      }
+      const parent = args[0];
+      if (!(parent instanceof TkWidget)) throw fail(cx, kind + '(окно, ...) — первым аргументом передают окно, например ' + kind + '(root, text="…")', 'TypeError');
+      return new TkWidget(kind, parent, kw, cx);
+    });
+    const say = kind => B(kind, (args, kw, cx) => { cx.tk.messages.push({ kind, title: str(args[0] || ''), text: str(args[1] || '') }); cx.out.push('[' + kind + '] ' + str(args[1] || '') + '\n'); return kind.startsWith('ask') ? true : 'ok'; });
+    const messagebox = new PyModule('tkinter.messagebox', { showinfo: say('showinfo'), showwarning: say('showwarning'), showerror: say('showerror'), askyesno: say('askyesno') });
+    const attrs = { Tk: widget('Tk'), Label: widget('Label'), Button: widget('Button'), Entry: widget('Entry'), Frame: widget('Frame'), messagebox, END: 'end', LEFT: 'left', RIGHT: 'right', TOP: 'top', BOTTOM: 'bottom', W: 'w', E: 'e', N: 'n', S: 's', X: 'x', Y: 'y', BOTH: 'both' };
+    return new PyModule('tkinter', attrs);
+  }
+
+  const MODULES = {
+    math: new PyModule('math', MATH), random: new PyModule('random', RANDOM),
+    datetime: new PyModule('datetime', { date: dateF, datetime: datetimeF, timedelta: timedeltaF })
+  };
+  // turtle — когда программа запущена «черепашкой» (её команды переданы в builtins): import turtle; t = turtle.Turtle()
+  const TURTLE_CMDS = ['forward', 'back', 'left', 'right', 'color', 'pen_up', 'pen_down', 'circle', 'goto', 'setheading', 'speed', 'hideturtle', 'showturtle', 'shape', 'done', 'pensize',
+    'fd', 'bk', 'backward', 'lt', 'rt', 'penup', 'pu', 'up', 'pendown', 'pd', 'down', 'pencolor', 'ht', 'mainloop', 'exitonclick'];
+  function turtleModule(ctx) {
+    const attrs = {};
+    TURTLE_CMDS.forEach(n => { if (ctx.builtins[n]) attrs[n] = ctx.builtins[n]; });
+    const pen = { pyType: 'Turtle', pyRepr: () => '<Turtle>', getattr: n => attrs[n] || (n === 'bgcolor' || n === 'title' ? B(n, () => null) : undefined) };
+    attrs.Turtle = B('Turtle', () => pen);
+    attrs.Pen = attrs.Turtle;
+    attrs.Screen = B('Screen', () => ({ pyType: 'Screen', pyRepr: () => '<Screen>', getattr: n => B(n, () => null) }));
+    attrs.bgcolor = B('bgcolor', () => null);
+    attrs.title = B('title', () => null);
+    return new PyModule('turtle', attrs);
+  }
   function getModule(name, ctx) {
-    if (!MODULES[name]) throw fail(ctx, 'модуль ' + name + ' в тренажёре недоступен — есть math и random');
+    if (name === 'turtle' && ctx.builtins.forward) return turtleModule(ctx);
+    if (name === 'turtle') throw fail(ctx, 'модуль turtle рисует в окне «черепашки» — запустите программу в игре «Черепашка» или в примере урока с рисунком');
+    if (name === 'tkinter') return tkModule(ctx);
+    if (!MODULES[name]) throw fail(ctx, 'модуль ' + name + ' в тренажёре недоступен — есть math, random, datetime, turtle и tkinter');
     return MODULES[name];
   }
   function moduleAttr(mod, name, ctx) {
@@ -1657,6 +2618,9 @@
       errorLine: err ? err.line : null,
       steps: g.ctx.steps,
       vars: snapshot(g.ctx),
+      files: Object.assign({}, g.ctx.files),
+      ctx: g.ctx,
+      errorType: err ? err.type : null,
       trace
     });
     try {
@@ -1684,7 +2648,7 @@
   root.Py = {
     run, steps, evalExpr, check, parse, tokenize,
     repr, str, truthy, typeName, toJS, fromJS,
-    PyError, PyFloat, PyTuple, PyRange,
+    PyError, PyFloat, PyTuple, PyRange, PyDict, PySet, PyClass, PyObject,
     // сравнить выводы без учёта пробелов в конце строк и пустых строк в конце
     sameOutput(a, b) {
       const norm = s => String(s).replace(/\r/g, '').split('\n').map(l => l.replace(/\s+$/, '')).join('\n').replace(/\n+$/, '');

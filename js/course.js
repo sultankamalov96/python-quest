@@ -39,7 +39,7 @@ const Course = (function () {
     m.control.from.forEach(n => {
       const o = lesson(L.g, n);
       if (!o || !o.m || o.m.control) return;
-      (o.m.tasks || []).forEach(t => (t.type === 'code' || t.type === 'html' || t.type === 'js' ? codes : pool).push(t));
+      (o.m.tasks || []).forEach(t => (['code', 'html', 'js', 'turtle', 'sql', 'tk'].includes(t.type) ? codes : pool).push(t));
     });
     const per = m.control.count || 8, v = [[], []];
     pool.forEach((t, i) => { if (v[i % 2].length < per) v[i % 2].push(t); });
@@ -58,9 +58,14 @@ const Course = (function () {
   function checkCode(t, code) {
     for (const [re, msg] of t.must || []) if (!new RegExp(re).test(code)) return { ok: false, msg };
     for (const ex of t.tests) {
-      const r = Py.run(code, { inputs: ex.in || [], maxSteps: STEPS });
+      const r = Py.run(code, { inputs: ex.in || [], files: ex.files, maxSteps: STEPS });
       if (!r.ok) return { ok: false, msg: t_('co.err', { e: r.error }), ex };
       if (normOut(r.output) !== normOut(ex.out)) return { ok: false, msg: t_('co.wrongOut'), ex, got: r.output };
+      // задачи на запись в файл: проверяем, что получилось на «диске»
+      for (const [name, want] of Object.entries(ex.fileOut || {})) {
+        if (!(name in r.files)) return { ok: false, msg: t_('co.noFile', { f: name }) };
+        if (normOut(r.files[name]) !== normOut(want)) return { ok: false, msg: t_('co.wrongFile', { f: name, w: want.trim(), g: r.files[name].trim() }) };
+      }
     }
     return { ok: true };
   }
@@ -123,16 +128,143 @@ const Course = (function () {
     return { ok: true };
   }
 
+  // ---------------------------------------------------------------- черепашка, SQL, окна tkinter
+  const turtleRun = code => TurtleSim.execute(code, { x: 0, y: 0, h: 0 });
+  function checkTurtle(tk, code) {
+    const mine = turtleRun(code), ref = turtleRun(tk.solution);
+    if (mine.error) return { ok: false, msg: t_('co.err', { e: mine.error.message }) };
+    const c = TurtleSim.compare(mine.T.segs, ref.T.segs, { colors: !!tk.colors });
+    return c.ok ? { ok: true } : { ok: false, msg: t_(c.wrongColor && c.wrongColor.length ? 'co.turtleColor' : !mine.T.segs.length ? 'co.turtleEmpty' : 'co.turtleDiff') };
+  }
+  function drawTurtle(canvas, segs, ghost) {
+    const all = segs.concat(ghost || []);
+    const b = TurtleSim.bbox(all.length ? all : [{ x1: -50, y1: -50, x2: 50, y2: 50 }]);
+    const W = canvas.width, H = canvas.height, pad = 24;
+    const k = Math.min((W - 2 * pad) / Math.max(1, b.x2 - b.x1), (H - 2 * pad) / Math.max(1, b.y2 - b.y1), 3);
+    const X = x => W / 2 + (x - (b.x1 + b.x2) / 2) * k, Y = y => H / 2 - (y - (b.y1 + b.y2) / 2) * k;
+    const g = canvas.getContext('2d');
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+    g.lineCap = 'round';
+    const line = (s, color, w) => { g.strokeStyle = color; g.lineWidth = w; g.beginPath(); g.moveTo(X(s.x1), Y(s.y1)); g.lineTo(X(s.x2), Y(s.y2)); g.stroke(); };
+    (ghost || []).forEach(s => line(s, '#cbd5e1', 9));
+    segs.forEach(s => line(s, TurtleSim.COLORS[s.color] || s.color, 4));
+  }
+
+  function sqlTable(res) {
+    if (res.changed !== undefined) return h('p', { class: 'co-sql-msg' }, t('co.sqlChanged', { n: res.changed }));
+    return h('div', { class: 'co-sql-wrap' }, h('table', { class: 'co-sql' },
+      h('thead', null, h('tr', null, res.cols.map(c => h('th', null, c)))),
+      h('tbody', null, res.rows.length ? res.rows.map(r => h('tr', null, r.map(v => h('td', null, v === null ? 'NULL' : String(v))))) : h('tr', null, h('td', { colspan: String(res.cols.length) }, t('co.sqlEmpty'))))));
+  }
+  const dbTables = db => h('div', { class: 'co-sql-db' }, Object.entries(db).map(([name, tb]) => h('div', null, h('b', null, '🗂 ' + name), sqlTable({ cols: tb.cols, rows: tb.rows }))));
+  function runSql(query, db) {
+    const out = [];
+    for (const q of query.split(/;\s*(?=\S)/).map(x => x.trim()).filter(Boolean)) out.push(SQL.run(q, db));
+    return out;
+  }
+  function checkSql(tk, query) {
+    let mine, ref;
+    const myDb = SQL.clone(tk.tables), refDb = SQL.clone(tk.tables);
+    try { mine = runSql(query, myDb); } catch (e) { return { ok: false, msg: t_('co.err', { e: e.message }) }; }
+    ref = runSql(tk.solution, refDb);
+    const last = a => a[a.length - 1];
+    if (last(ref).rows) {
+      if (!mine.length || !last(mine).rows) return { ok: false, msg: t_('co.sqlNeedSelect') };
+      return SQL.same(last(mine), last(ref)) ? { ok: true } : { ok: false, msg: t_('co.sqlDiff'), got: last(mine) };
+    }
+    const norm = db => JSON.stringify(Object.keys(db).sort().map(k => [k.toLowerCase(), db[k].cols.map(c => c.toLowerCase()), db[k].rows.map(r => JSON.stringify(r)).sort()]));
+    return norm(myDb) === norm(refDb) ? { ok: true } : { ok: false, msg: t_('co.sqlState') };
+  }
+
+  // tkinter: запуск, затем «нажатия» по тестам — заполнить поля, нажать кнопку, найти надпись
+  function tkWidgets(root) { const out = []; const walk = w => { out.push(w); (w.children || []).forEach(walk); }; if (root) walk(root); return out; }
+  function tkRun(code) {
+    const r = Py.run(code, { maxSteps: STEPS });
+    return { r, tk: r.ctx && r.ctx.tk, ctx: r.ctx };
+  }
+  function tkPress(run, text) {
+    const b = tkWidgets(run.tk && run.tk.root).find(w => w.kind === 'Button' && String(w.opts.text) === text);
+    if (!b) return t_('co.tkNoButton', { b: text });
+    const f = b.opts.command;
+    if (!(f instanceof Object) || typeof f.fn !== 'function') return t_('co.tkNoCommand', { b: text });
+    run.ctx.steps = 0;
+    try { f.fn([], {}, run.ctx); } catch (e) { return t_('co.err', { e: e.message }); }
+    return null;
+  }
+  function checkTk(tk, code) {
+    for (const [re, msg] of tk.must || []) if (!new RegExp(re).test(code)) return { ok: false, msg };
+    for (const ex of tk.tests) {
+      const run = tkRun(code);
+      if (!run.r.ok) return { ok: false, msg: t_('co.err', { e: run.r.error }) };
+      if (!run.tk || !run.tk.root) return { ok: false, msg: t_('co.tkNoWindow') };
+      if (!run.tk.ran) return { ok: false, msg: t_('co.tkNoLoop') };
+      const ws = tkWidgets(run.tk.root);
+      const entries = ws.filter(w => w.kind === 'Entry');
+      if ((ex.fill || []).length > entries.length) return { ok: false, msg: t_('co.tkEntries', { n: ex.fill.length }) };
+      (ex.fill || []).forEach((v, i) => { entries[i].value = String(v); });
+      if (ex.press) { const e = tkPress(run, ex.press); if (e) return { ok: false, msg: e }; }
+      if (ex.want !== undefined) {
+        const texts = ws.filter(w => w.kind === 'Label').map(w => String(w.opts.text === undefined ? '' : Py.str(w.opts.text))).concat(run.ctx.tk.messages.map(m => m.text));
+        if (!texts.some(x => x.trim() === String(ex.want))) return { ok: false, msg: t_('co.tkWant', { w: ex.want, f: (ex.fill || []).join(', ') || '—', b: ex.press || '—', g: texts.join(' | ') || '—' }) };
+      }
+    }
+    return { ok: true };
+  }
+  // окно tkinter на странице: надписи, кнопки и поля работают «вживую»
+  function tkWindow(run, out) {
+    const win = h('div', { class: 'co-tk' });
+    const draw = () => {
+      win.innerHTML = '';
+      const root = run.tk.root;
+      win.append(h('div', { class: 'co-tk-title' }, h('span', null, '🪟 ' + (root.opts.title || 'tk')), h('span', { class: 'co-tk-dots' }, '— ▢ ✕')));
+      const body = h('div', { class: 'co-tk-body' });
+      const build = (w, host) => {
+        const kids = w.children.filter(c => c.place);
+        const grid = kids.some(c => c.place.how === 'grid');
+        const box = h('div', { class: grid ? 'co-tk-grid' : 'co-tk-pack' });
+        kids.forEach(c => {
+          const st = {};
+          if (c.opts.bg) st.background = String(c.opts.bg);
+          if (c.opts.fg) st.color = String(c.opts.fg);
+          if (c.opts.font) { const f = Py.toJS(c.opts.font); const size = Array.isArray(f) ? f[1] : (String(f).match(/\d+/) || [])[0]; if (size) st.fontSize = (+size * 1.3) + 'px'; }
+          if (grid) { st.gridRow = String((c.place.kw.row || 0) + 1); st.gridColumn = String((c.place.kw.column || 0) + 1); }
+          if (c.place.kw.side === 'left') st.alignSelf = 'auto';
+          let el;
+          const text = c.opts.text === undefined ? '' : Py.str(c.opts.text);
+          if (c.kind === 'Label') el = h('span', { class: 'co-tk-label', style: st }, text);
+          else if (c.kind === 'Button') el = h('button', { class: 'co-tk-btn', style: st, onclick: () => {
+            const e = tkPress(run, String(c.opts.text));
+            out.textContent = run.ctx.out.join('') || '';
+            if (e) { out.textContent += '\n⚠ ' + e; out.classList.add('bad'); }
+            draw();
+          } }, text);
+          else if (c.kind === 'Entry') { el = h('input', { class: 'co-tk-entry', style: st, value: c.value, 'aria-label': t('co.tkEntry') }); el.addEventListener('input', () => { c.value = el.value; }); }
+          else { el = h('div', { class: 'co-tk-frame', style: st }); build(c, el); }
+          if (c.place.kw.side === 'left' || c.place.kw.side === 'right') el.classList.add('side');
+          box.append(el);
+        });
+        host.append(box);
+      };
+      build(root, body);
+      run.tk.messages.splice(0).forEach(m => body.append(h('div', { class: 'co-tk-msg' }, (m.kind === 'showerror' ? '⛔ ' : m.kind === 'showwarning' ? '⚠️ ' : 'ℹ️ ') + m.title + ': ' + m.text)));
+      win.append(body);
+    };
+    draw();
+    return win;
+  }
+
   // ---------------------------------------------------------------- отрисовка заданий
   const mix = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-  const codeBlock = (code, lang) => (lang && lang !== 'python'
+  const codeBlock = (code, lang) => (lang && lang !== 'python' && lang !== 'pyshow'
     ? h('pre', { class: 'co-src' }, code)
     : h('div', { html: Highlight.code(code) }));
 
   // уровни заданий: 🟢 разминка, 🟡 тренировка, 🔴 испытание; очки за уровень
   const PTS = { 1: 5, 2: 10, 3: 15 };
   const LV_ICON = { 1: '🟢', 2: '🟡', 3: '🔴' };
-  const lvlOf = tk => tk.lvl || (tk.type === 'code' || tk.type === 'html' || tk.type === 'js' ? 2 : 1);
+  const PROG = ['code', 'html', 'js', 'turtle', 'sql', 'tk'];
+  const lvlOf = tk => tk.lvl || (PROG.includes(tk.type) ? 2 : 1);
 
   function taskNode(tk, i, st, onDone, num) {
     const lv = lvlOf(tk);
@@ -206,9 +338,9 @@ const Course = (function () {
         h('pre', null, t('co.exOut') + '\n' + (ex.out || t('co.nothing')))))), edHost);
       const ed = Editor.create(edHost, { value: st.code[i] !== undefined ? st.code[i] : (tk.starter || ''), onChange(v) { st.code[i] = v; Progress.save(); } });
       const run = () => {
-        const r = Py.run(ed.getValue(), { inputs: inputs.value ? inputs.value.split('\n') : [], maxSteps: STEPS });
+        const r = Py.run(ed.getValue(), { inputs: inputs.value ? inputs.value.split('\n') : [], files: tk.tests[0] && tk.tests[0].files, maxSteps: STEPS });
         out.className = 'co-out' + (r.ok ? '' : ' bad');
-        out.textContent = r.ok ? (r.output || t('co.nothing')) : '⚠ ' + r.error;
+        out.textContent = (r.ok ? (r.output || t('co.nothing')) : '⚠ ' + r.error) + filesNote(r, tk.tests[0] && tk.tests[0].files);
       };
       const check = () => {
         const r = checkCode(tk, ed.getValue());
@@ -240,6 +372,56 @@ const Course = (function () {
           tk.type === 'js' ? h('button', { class: 'btn', onclick: runJsOut }, '▶ ' + t('co.run')) : null,
           h('button', { class: 'btn primary', onclick: check }, '✔ ' + t('co.check')),
           App.teacher && tk.solution ? h('button', { class: 'btn small ghost', onclick: () => { ta.value = tk.solution; st.code[i] = ta.value; preview(); } }, '👁 ' + t('co.solution')) : null));
+    }
+    if (tk.type === 'turtle' || tk.type === 'tk' || tk.type === 'sql') {
+      let get;
+      if (tk.type === 'sql') {
+        const ta = h('textarea', { class: 'input co-src-edit mini', rows: '4', spellcheck: 'false', 'aria-label': t('co.codeField') });
+        ta.value = st.code[i] !== undefined ? st.code[i] : (tk.starter || '');
+        ta.addEventListener('input', () => { st.code[i] = ta.value; Progress.save(); });
+        get = () => ta.value;
+        add(box, h('details', { class: 'co-sql-tables', open: true }, h('summary', null, '🗂 ' + t('co.sqlTables')), dbTables(tk.tables)), ta);
+        if (App.teacher && tk.solution) add(box, h('button', { class: 'btn small ghost', onclick: () => { ta.value = tk.solution; st.code[i] = ta.value; } }, '👁 ' + t('co.solution')));
+      } else {
+        const edHost = h('div', { class: 'co-editor' });
+        add(box, edHost);
+        const ed = Editor.create(edHost, { value: st.code[i] !== undefined ? st.code[i] : (tk.starter || ''), onChange(v) { st.code[i] = v; Progress.save(); } });
+        get = () => ed.getValue();
+        if (App.teacher && tk.solution) add(box, h('button', { class: 'btn small ghost', onclick: () => ed.setValue(tk.solution) }, '👁 ' + t('co.solution')));
+      }
+      const view = h('div', { class: 'co-run-view' }), out = h('pre', { class: 'co-out' });
+      if (tk.type === 'turtle') {
+        const cv = h('canvas', { class: 'co-turtle', width: '480', height: '320' });
+        view.append(h('p', { class: 'muted small' }, t('co.turtleGoal')), cv);
+        drawTurtle(cv, [], turtleRun(tk.solution).T.segs);
+      }
+      if (tk.type === 'tk' && tk.tests[0]) add(box, h('p', { class: 'muted small' }, t('co.tkCheck', { f: (tk.tests[0].fill || []).join(', ') || '—', b: tk.tests[0].press || '—', w: tk.tests[0].want === undefined ? '—' : tk.tests[0].want })));
+      const run = () => {
+        out.textContent = ''; out.className = 'co-out';
+        if (tk.type === 'turtle') {
+          const r = turtleRun(get());
+          view.innerHTML = '';
+          const cv = h('canvas', { class: 'co-turtle', width: '480', height: '320' });
+          view.append(cv); drawTurtle(cv, r.T.segs, turtleRun(tk.solution).T.segs);
+          if (r.error) { out.className = 'co-out bad'; out.textContent = '⚠ ' + r.error.message; }
+        } else if (tk.type === 'sql') {
+          view.innerHTML = '';
+          try { const db = SQL.clone(tk.tables); runSql(get(), db).forEach(x => view.append(sqlTable(x))); }
+          catch (e) { out.className = 'co-out bad'; out.textContent = '⚠ ' + e.message; }
+        } else {
+          view.innerHTML = '';
+          const tr = tkRun(get());
+          out.textContent = tr.r.ok ? tr.r.output : '⚠ ' + tr.r.error;
+          if (!tr.r.ok) out.className = 'co-out bad';
+          else if (tr.tk && tr.tk.root) view.append(tkWindow(tr, out));
+        }
+      };
+      const check = () => {
+        const r = tk.type === 'turtle' ? checkTurtle(tk, get()) : tk.type === 'sql' ? checkSql(tk, get()) : checkTk(tk, get());
+        run();
+        r.ok ? ok() : bad(r.msg);
+      };
+      add(box, h('div', { class: 'row wrap' }, h('button', { class: 'btn', onclick: run }, '▶ ' + t('co.run')), h('button', { class: 'btn primary', onclick: check }, '✔ ' + t('co.check'))), view, out);
     }
     // подсказки по шагам: первая только наталкивает, последняя почти решает
     if (tk.hints && tk.hints.length) {
@@ -324,11 +506,52 @@ const Course = (function () {
 
   // ---------------------------------------------------------------- живые примеры: можно менять код и запускать
   // lang: python (по умолчанию), html — живой просмотр, js — вывод console.log, text/css — только показать
+  // после запуска показываем файлы, которые программа создала или изменила
+  function filesNote(r, before) {
+    const changed = Object.keys(r.files || {}).filter(k => !before || before[k] !== r.files[k]);
+    return changed.map(k => '\n\n📄 ' + k + ':\n' + r.files[k]).join('');
+  }
   function runner(code, lang, inputs, opts) {
     opts = opts || {};
     lang = lang || 'python';
     const box = h('div', { class: 'co-run' + (opts.fixed ? ' fixed' : '') });
     if (lang === 'text' || lang === 'css') { add(box, h('pre', { class: 'co-src' }, code)); return box; }
+    if (lang === 'pyshow') { add(box, codeBlock(code)); return box; }
+    if (lang === 'turtle' || lang === 'tk' || lang === 'sql') {
+      let get = () => code;
+      if (opts.fixed) add(box, codeBlock(code, lang === 'sql' ? 'sql' : null));
+      else if (lang === 'sql') {
+        const ta = h('textarea', { class: 'input co-src-edit mini', rows: String(Math.min(8, code.split('\n').length + 1)), spellcheck: 'false', 'aria-label': t('co.codeField') });
+        ta.value = code; get = () => ta.value; add(box, ta);
+      } else { const host = h('div', { class: 'co-mini' }); add(box, host); const ed = Editor.create(host, { value: code }); get = () => ed.getValue(); }
+      if (lang === 'sql' && opts.tables) add(box, h('details', { class: 'co-sql-tables' }, h('summary', null, '🗂 ' + t('co.sqlTables')), dbTables(opts.tables)));
+      const view = h('div', { class: 'co-run-view' });
+      const out = h('pre', { class: 'co-out' });
+      const run = () => {
+        view.innerHTML = ''; out.textContent = ''; out.className = 'co-out';
+        if (lang === 'turtle') {
+          const r = turtleRun(get());
+          const cv = h('canvas', { class: 'co-turtle', width: '480', height: '320' });
+          view.append(cv); drawTurtle(cv, r.T.segs);
+          if (r.error) { out.className = 'co-out bad'; out.textContent = '⚠ ' + r.error.message; }
+        } else if (lang === 'sql') {
+          try {
+            const db = SQL.clone(opts.tables || {});
+            const res = runSql(get(), db);
+            res.forEach(x => view.append(sqlTable(x)));
+            if (res.some(x => x.changed !== undefined)) view.append(h('p', { class: 'muted small' }, t('co.sqlAfter')), dbTables(db));
+          } catch (e) { out.className = 'co-out bad'; out.textContent = '⚠ ' + e.message; }
+        } else {
+          const tr = tkRun(get());
+          out.textContent = tr.r.ok ? tr.r.output : '⚠ ' + tr.r.error;
+          if (!tr.r.ok) out.className = 'co-out bad';
+          else if (tr.tk && tr.tk.root) view.append(tkWindow(tr, out));
+          else out.textContent += t('co.tkNoWindow');
+        }
+      };
+      add(box, opts.ask ? h('p', { class: 'co-ask' }, '🤔 ' + opts.ask) : null, h('div', { class: 'row wrap' }, h('button', { class: 'btn small' + (opts.fixed ? '' : ' primary'), onclick: run }, '▶ ' + t('co.run'))), view, out);
+      return box;
+    }
     const out = lang === 'html' ? h('iframe', { class: 'co-preview mini', title: t('co.preview') }) : h('pre', { class: 'co-out' });
     let get;
     if (opts.fixed) {
@@ -361,9 +584,9 @@ const Course = (function () {
         out.textContent = r.ok ? (r.out.join('\n') || t('co.nothing')) : '⚠ ' + r.err;
         return;
       }
-      const r = Py.run(get(), { inputs: inp ? inp.value.split('\n') : [], maxSteps: STEPS });
+      const r = Py.run(get(), { inputs: inp ? inp.value.split('\n') : [], files: opts.files, maxSteps: STEPS });
       out.className = 'co-out' + (r.ok ? '' : ' bad');
-      out.textContent = r.ok ? (r.output || t('co.nothing')) : '⚠ ' + r.error;
+      out.textContent = (r.ok ? (r.output || t('co.nothing')) : '⚠ ' + r.error) + filesNote(r, opts.files);
     };
     add(box, opts.ask ? h('p', { class: 'co-ask' }, '🤔 ' + opts.ask) : null,
       h('div', { class: 'row wrap' }, h('button', { class: 'btn small' + (opts.fixed ? '' : ' primary'), onclick: run }, '▶ ' + t('co.run')),
@@ -377,14 +600,15 @@ const Course = (function () {
       h('div', { class: 'co-step-head' }, h('span', { class: 'co-step-pic', 'aria-hidden': 'true' }, sp.pic || '💡'),
         h('div', null, h('span', { class: 'co-step-n' }, t('co.step', { n: k + 1 })), h('h3', null, sp.title))),
       sp.text ? h('div', { class: 'co-step-text', html: rich(sp.text) }) : null,
-      sp.code ? runner(sp.code, sp.lang, sp.inputs, { ask: sp.ask }) : null);
+      sp.files ? h('div', { class: 'co-files' }, Object.entries(sp.files).map(([n, c]) => h('div', null, h('b', null, '📄 ' + n), h('pre', { class: 'co-src' }, c)))) : null,
+      sp.code ? runner(sp.code, sp.lang, sp.inputs, { ask: sp.ask, files: sp.files, tables: sp.tables }) : null);
   }
 
   function mistakeNode(m) {
     return h('article', { class: 'co-mistake' },
       h('div', { class: 'co-mis-grid' },
-        h('div', { class: 'co-mis bad' }, h('b', null, '✘ ' + t('co.misBad')), runner(m.bad, m.lang, m.inputs, { fixed: true })),
-        h('div', { class: 'co-mis good' }, h('b', null, '✔ ' + t('co.misGood')), runner(m.good, m.lang, m.inputs, { fixed: true }))),
+        h('div', { class: 'co-mis bad' }, h('b', null, '✘ ' + t('co.misBad')), runner(m.bad, m.lang, m.inputs, { fixed: true, tables: m.tables, files: m.files })),
+        h('div', { class: 'co-mis good' }, h('b', null, '✔ ' + t('co.misGood')), runner(m.good, m.lang, m.inputs, { fixed: true, tables: m.tables, files: m.files }))),
       h('p', { class: 'co-mis-why', html: '💬 ' + rich(m.why) }));
   }
 
@@ -668,5 +892,5 @@ const Course = (function () {
   const totalCount = () => GRADES.reduce((s, g) => s + COURSE[g].lessons.length, 0);
   const readyCount = () => GRADES.reduce((s, g) => s + lessonsOf(g).filter(ready).length, 0);
   const points = () => Object.values(Progress.state.course || {}).reduce((a, x) => a + (x.pts || 0), 0);
-  return { points, starsOf, lvlOf, blitz, totalCount, readyCount, index, grade, page, game, printCard, lesson, lessonsOf, variants, checkCode, checkInput, checkHTML, checkJS, runJS, normOut, GRADES };
+  return { checkTurtle, checkSql, checkTk, runSql, points, starsOf, lvlOf, blitz, totalCount, readyCount, index, grade, page, game, printCard, lesson, lessonsOf, variants, checkCode, checkInput, checkHTML, checkJS, runJS, normOut, GRADES };
 })();
