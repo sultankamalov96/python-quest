@@ -29,6 +29,7 @@
   class PyFloat { constructor(v) { this.v = v; } }
   class PyTuple { constructor(items) { this.items = items; } }
   class PyFunc { constructor(name, fn, user) { this.name = name; this.fn = fn; this.user = user || null; } }
+  class PyModule { constructor(name, attrs) { this.name = name; this.attrs = attrs; } }   // math, random
   class Ret { constructor(v) { this.v = v; } }   // результат return, всплывает через блоки и циклы
   class PyRange {
     constructor(start, stop, step) { this.start = start; this.stop = stop; this.step = step; }
@@ -56,7 +57,8 @@
     if (Array.isArray(v)) return 'list';
     if (v instanceof PyTuple) return 'tuple';
     if (v instanceof PyRange) return 'range';
-    if (v instanceof PyFunc) return 'function';
+    if (v instanceof PyFunc) return v.isType ? 'type' : 'function';
+    if (v instanceof PyModule) return 'module';
     return 'object';
   }
 
@@ -89,7 +91,8 @@
     if (Array.isArray(v)) return '[' + v.map(repr).join(', ') + ']';
     if (v instanceof PyTuple) return '(' + v.items.map(repr).join(', ') + (v.items.length === 1 ? ',' : '') + ')';
     if (v instanceof PyRange) return 'range(' + v.start + ', ' + v.stop + (v.step !== 1 ? ', ' + v.step : '') + ')';
-    if (v instanceof PyFunc) return '<функция ' + v.name + '>';
+    if (v instanceof PyFunc) return v.isType ? "<class '" + v.name + "'>" : '<функция ' + v.name + '>';
+    if (v instanceof PyModule) return "<module '" + v.name + "'>";
     return String(v);
   }
 
@@ -130,8 +133,8 @@
 
   // ---------------------------------------------------------------- токенайзер
   const KEYWORDS = new Set(['if', 'elif', 'else', 'while', 'for', 'in', 'not', 'and', 'or', 'is',
-    'True', 'False', 'None', 'break', 'continue', 'pass', 'def', 'return', 'global']);
-  const UNSUPPORTED = new Set(['class', 'import', 'from', 'try', 'except', 'finally',
+    'True', 'False', 'None', 'break', 'continue', 'pass', 'def', 'return', 'global', 'import', 'from']);
+  const UNSUPPORTED = new Set(['class', 'try', 'except', 'finally',
     'lambda', 'with', 'nonlocal', 'del', 'yield', 'async', 'await', 'raise', 'assert']);
   const OPS3 = ['//=', '**='];
   const OPS2 = ['**', '//', '==', '!=', '<=', '>=', '+=', '-=', '*=', '/=', '%='];
@@ -297,6 +300,32 @@
       return stmts;
     }
 
+    // import math [as m], ... | from math import sqrt [as s], ... | from math import *
+    importStmt() {
+      const t = this.next();
+      const name = what => {
+        const n = this.peek();
+        if (n.t !== 'name' || KEYWORDS.has(n.v)) throw this.err('после ' + what + ' нужно имя модуля, например: import math');
+        return this.next().v;
+      };
+      const alias = () => {
+        if (this.peek().t === 'name' && this.peek().v === 'as') { this.next(); return name('as'); }
+        return null;
+      };
+      if (t.v === 'import') {
+        const mods = [];
+        do { if (mods.length) this.next(); mods.push([name('import'), alias()]); } while (this.isOp(','));
+        return { k: 'import', mods, line: t.line };
+      }
+      const mod = name('from');
+      if (!this.isKw('import')) throw this.err('нужно так: from ' + mod + ' import sqrt');
+      this.next();
+      if (this.isOp('*')) { this.next(); return { k: 'from', mod, names: '*', line: t.line }; }
+      const names = [];
+      do { if (names.length) this.next(); names.push([name('import'), alias()]); } while (this.isOp(','));
+      return { k: 'from', mod, names, line: t.line };
+    }
+
     simple() {
       const t = this.peek();
       if (t.t === 'name' && (t.v === 'pass' || t.v === 'break' || t.v === 'continue')) {
@@ -311,6 +340,7 @@
         const value = n.t === 'nl' || n.t === 'eof' || (n.t === 'op' && n.v === ';') ? null : this.exprList();
         return { k: 'return', value, line: t.line };
       }
+      if (t.t === 'name' && (t.v === 'import' || t.v === 'from')) return this.importStmt();
       if (t.t === 'name' && t.v === 'global') {
         this.next();
         const names = [];
@@ -572,7 +602,9 @@
               kw.push([n, this.expr()]);
             } else {
               if (kw.length) throw this.err('обычные аргументы пишутся до именованных (sep=, end=)');
-              args.push(this.expr());
+              // print(*a) — элементы списка передаются как отдельные аргументы
+              if (this.isOp('*')) { const st = this.next(); args.push({ k: 'star', e: this.expr(), line: st.line }); }
+              else args.push(this.expr());
             }
             if (this.isOp('=')) throw this.err('для сравнения используйте ==, а не =');
             if (!this.isOp(',')) break;
@@ -685,6 +717,8 @@
         case 'if': s.branches.forEach(b => collectNames(b.body, locals, globals)); if (s.orelse) collectNames(s.orelse, locals, globals); break;
         case 'def': locals.add(s.name); break;
         case 'global': s.names.forEach(n => globals.add(n)); break;
+        case 'import': s.mods.forEach(([m, a]) => locals.add(a || m)); break;
+        case 'from': if (s.names !== '*') s.names.forEach(([m, a]) => locals.add(a || m)); break;
       }
     }
   }
@@ -1025,6 +1059,7 @@
     if (Array.isArray(obj)) {
       switch (name) {
         case 'append': need(1); obj.push(args[0]); return null;
+        case 'copy': need(0); return obj.slice();
         case 'extend': need(1); obj.push(...Array.from(seqOf(args[0], ctx))); return null;
         case 'insert': {
           need(2);
@@ -1107,7 +1142,11 @@
       }
       case 'ifexp': return truthy(evaluate(n.c, ctx)) ? evaluate(n.a, ctx) : evaluate(n.b, ctx);
       case 'index': return getIndex(evaluate(n.obj, ctx), n.idx, ctx);
-      case 'attr': throw fail(ctx, 'обращение .' + n.name + ' без вызова не поддерживается');
+      case 'attr': {
+        const o = evaluate(n.obj, ctx);
+        if (o instanceof PyModule) return moduleAttr(o, n.name, ctx);
+        throw fail(ctx, 'обращение .' + n.name + ' без вызова не поддерживается');
+      }
       case 'call': {
         const c = prepCall(n, ctx);
         return c.obj !== undefined ? callMethod(c.obj, n.fn.name, c.args, c.kw, ctx) : c.f.fn(c.args, c.kw, ctx);
@@ -1116,24 +1155,32 @@
     throw fail(ctx, 'неизвестное выражение');
   }
 
+  // Аргументы вызова; *список раскладывается на отдельные аргументы
+  const evalArgs = (list, ctx) => list.flatMap(x => (x.k === 'star' ? Array.from(seqOf(evaluate(x.e, ctx), ctx)) : [evaluate(x, ctx)]));
+
   // Вычисляет вызываемое и аргументы: { f, args, kw } или { obj, args, kw } для метода
   function prepCall(n, ctx) {
     const kwOf = () => { const kw = {}; for (const [k, v] of n.kw) kw[k] = evaluate(v, ctx); return kw; };
     if (n.fn.k === 'attr') {
       const obj = evaluate(n.fn.obj, ctx);
-      return { obj, args: n.args.map(x => evaluate(x, ctx)), kw: kwOf() };
+      if (obj instanceof PyModule) {
+        const f = moduleAttr(obj, n.fn.name, ctx);
+        if (!(f instanceof PyFunc)) throw fail(ctx, obj.name + '.' + n.fn.name + ' — это не функция, скобки () не нужны');
+        return { f, args: evalArgs(n.args, ctx), kw: kwOf() };
+      }
+      return { obj, args: evalArgs(n.args, ctx), kw: kwOf() };
     }
     const f = n.fn.k === 'name' ? lookup(n.fn.v, ctx, true) : evaluate(n.fn, ctx);
     if (!(f instanceof PyFunc)) {
       throw fail(ctx, (n.fn.k === 'name' ? n.fn.v + ' — это ' : '') + typeName(f) + ', а не функция, его нельзя вызвать со скобками ()');
     }
-    return { f, args: n.args.map(x => evaluate(x, ctx)), kw: kwOf() };
+    return { f, args: evalArgs(n.args, ctx), kw: kwOf() };
   }
 
   // Выражение на верхнем уровне строки: вызов своей функции выполняется пошагово (yield*),
   // чтобы трассировка и игры видели строки внутри неё. Вложенные вызовы выполняются целиком.
   function* evalTop(e, ctx) {
-    if (e.k === 'call' && e.fn.k !== 'attr') {
+    if (e.k === 'call' && (e.fn.k !== 'attr' || prepModule(e, ctx))) {
       const c = prepCall(e, ctx);
       if (c.f.user) return yield* invoke(c.f, c.args, c.kw, ctx);
       return c.f.fn(c.args, c.kw, ctx);
@@ -1221,6 +1268,22 @@
       case 'global':
         yield step(ctx, s.line);
         return;
+      case 'import':
+        ctx.line = s.line;
+        s.mods.forEach(([m, a]) => setVar(a || m, getModule(m, ctx), ctx));
+        yield step(ctx, s.line);
+        return;
+      case 'from': {
+        ctx.line = s.line;
+        const mod = getModule(s.mod, ctx);
+        const names = s.names === '*' ? Object.keys(mod.attrs).map(n => [n, null]) : s.names;
+        names.forEach(([n, a]) => {
+          if (!(n in mod.attrs)) throw fail(ctx, 'в модуле ' + s.mod + ' нет ' + n);
+          setVar(a || n, mod.attrs[n], ctx);
+        });
+        yield step(ctx, s.line);
+        return;
+      }
       case 'def':
         setVar(s.name, makeFunc(s, ctx), ctx);
         yield step(ctx, s.line);
@@ -1427,9 +1490,148 @@
     type: B('type', (args, kw, ctx) => {
       noKw('type', kw, ctx);
       argCount('type', args, 1, 1, ctx);
-      return "<class '" + typeName(args[0]) + "'>";
+      const tn = typeName(args[0]);
+      // type(5) == int — сравнение с самим типом, как в Python
+      return BUILTINS[tn] && BUILTINS[tn].isType ? BUILTINS[tn] : "<class '" + tn + "'>";
+    }),
+    isinstance: B('isinstance', (args, kw, ctx) => {
+      noKw('isinstance', kw, ctx);
+      argCount('isinstance', args, 2, 2, ctx);
+      const types = args[1] instanceof PyTuple ? args[1].items : [args[1]];
+      if (!types.every(x => x instanceof PyFunc && x.isType)) throw fail(ctx, 'isinstance(x, тип): второй аргумент — тип, например int');
+      const tn = typeName(args[0]);
+      return types.some(x => x.name === tn || (x.name === 'int' && tn === 'bool'));
+    }),
+    map: B('map', (args, kw, ctx) => {
+      noKw('map', kw, ctx);
+      if (args.length < 2 || !(args[0] instanceof PyFunc)) throw fail(ctx, 'map(функция, последовательность), например map(int, input().split())');
+      const seqs = args.slice(1).map(a => Array.from(seqOf(a, ctx)));
+      const n = Math.min(...seqs.map(x => x.length));
+      return Array.from({ length: n }, (_, i) => args[0].fn(seqs.map(x => x[i]), {}, ctx));
+    }),
+    enumerate: B('enumerate', (args, kw, ctx) => {
+      argCount('enumerate', args, 1, 2, ctx);
+      const start = args.length > 1 ? args[1] : kw.start !== undefined ? kw.start : 0;
+      if (!isIntLike(start)) throw fail(ctx, 'start у enumerate() — целое число');
+      return Array.from(seqOf(args[0], ctx)).map((v, i) => new PyTuple([i + +start, v]));
+    }),
+    zip: B('zip', (args, kw, ctx) => {
+      noKw('zip', kw, ctx);
+      const seqs = args.map(a => Array.from(seqOf(a, ctx)));
+      const n = seqs.length ? Math.min(...seqs.map(x => x.length)) : 0;
+      return Array.from({ length: n }, (_, i) => new PyTuple(seqs.map(x => x[i])));
+    }),
+    divmod: B('divmod', (args, kw, ctx) => {
+      noKw('divmod', kw, ctx);
+      argCount('divmod', args, 2, 2, ctx);
+      return new PyTuple([binop('//', args[0], args[1], ctx), binop('%', args[0], args[1], ctx)]);
     })
   };
+  ['int', 'float', 'str', 'bool', 'list', 'tuple', 'range'].forEach(n => { if (BUILTINS[n]) BUILTINS[n].isType = true; });
+
+  // ---------------------------------------------------------------- модули math и random
+  const num = (name, v, ctx) => {
+    if (!isNum(v)) throw fail(ctx, name + '() работает только с числами, а получено ' + typeName(v));
+    return numVal(v);
+  };
+  const F = (name, fn) => B(name, (args, kw, ctx) => { noKw(name, kw, ctx); return fn(args, ctx); });
+  const f1 = (name, op, int) => F(name, (args, ctx) => {
+    argCount(name, args, 1, 1, ctx);
+    const r = op(num(name, args[0], ctx), ctx);
+    return int ? r : mkNum(r, true);
+  });
+  const MATH = {
+    pi: new PyFloat(Math.PI), e: new PyFloat(Math.E), inf: new PyFloat(Infinity), tau: new PyFloat(2 * Math.PI),
+    sqrt: f1('sqrt', (x, ctx) => { if (x < 0) throw fail(ctx, 'math.sqrt: корень из отрицательного числа не извлекается'); return Math.sqrt(x); }),
+    ceil: f1('ceil', x => Math.ceil(x), true),
+    floor: f1('floor', x => Math.floor(x), true),
+    trunc: f1('trunc', x => Math.trunc(x), true),
+    fabs: f1('fabs', x => Math.abs(x)),
+    sin: f1('sin', Math.sin), cos: f1('cos', Math.cos), tan: f1('tan', Math.tan),
+    asin: f1('asin', Math.asin), acos: f1('acos', Math.acos), atan: f1('atan', Math.atan),
+    radians: f1('radians', x => x * Math.PI / 180), degrees: f1('degrees', x => x * 180 / Math.PI),
+    exp: f1('exp', Math.exp),
+    log10: f1('log10', (x, ctx) => { if (x <= 0) throw fail(ctx, 'math.log10: число должно быть больше 0'); return Math.log10(x); }),
+    log2: f1('log2', (x, ctx) => { if (x <= 0) throw fail(ctx, 'math.log2: число должно быть больше 0'); return Math.log2(x); }),
+    log: F('log', (args, ctx) => {
+      argCount('log', args, 1, 2, ctx);
+      const x = num('log', args[0], ctx);
+      if (x <= 0) throw fail(ctx, 'math.log: число должно быть больше 0');
+      return mkNum(args.length > 1 ? Math.log(x) / Math.log(num('log', args[1], ctx)) : Math.log(x), true);
+    }),
+    pow: F('pow', (args, ctx) => { argCount('pow', args, 2, 2, ctx); return mkNum(Math.pow(num('pow', args[0], ctx), num('pow', args[1], ctx)), true); }),
+    hypot: F('hypot', (args, ctx) => mkNum(Math.hypot(...args.map(a => num('hypot', a, ctx))), true)),
+    isqrt: F('isqrt', (args, ctx) => {
+      argCount('isqrt', args, 1, 1, ctx);
+      if (!isIntLike(args[0]) || args[0] < 0) throw fail(ctx, 'math.isqrt: нужно целое неотрицательное число');
+      return Math.floor(Math.sqrt(+args[0]));
+    }),
+    factorial: F('factorial', (args, ctx) => {
+      argCount('factorial', args, 1, 1, ctx);
+      if (!isIntLike(args[0]) || args[0] < 0) throw fail(ctx, 'math.factorial: нужно целое неотрицательное число');
+      let r = 1;
+      for (let i = 2; i <= +args[0]; i++) r *= i;
+      return r;
+    }),
+    gcd: F('gcd', (args, ctx) => {
+      let [a, b] = args.map(v => { if (!isIntLike(v)) throw fail(ctx, 'math.gcd: нужны целые числа'); return Math.abs(+v); });
+      while (b) [a, b] = [b, a % b];
+      return a || 0;
+    })
+  };
+  // random с зерном: random.seed(1) — одинаковые числа при каждом запуске (удобно для проверки)
+  const rnd = ctx => {
+    if (!ctx.rng) return Math.random();
+    let t = (ctx.rng += 0x6D2B79F5) >>> 0;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const intArg = (name, v, ctx) => { if (!isIntLike(v)) throw fail(ctx, name + '(): нужны целые числа'); return +v; };
+  const RANDOM = {
+    seed: F('seed', (args, ctx) => { argCount('seed', args, 0, 1, ctx); ctx.rng = args.length ? (Math.abs(Math.floor(num('seed', args[0], ctx))) || 1) : 0; return null; }),
+    random: F('random', (args, ctx) => { argCount('random', args, 0, 0, ctx); return new PyFloat(rnd(ctx)); }),
+    randint: F('randint', (args, ctx) => {
+      argCount('randint', args, 2, 2, ctx);
+      const a = intArg('randint', args[0], ctx), b = intArg('randint', args[1], ctx);
+      if (a > b) throw fail(ctx, 'randint(a, b): a должно быть не больше b');
+      return a + Math.floor(rnd(ctx) * (b - a + 1));
+    }),
+    randrange: F('randrange', (args, ctx) => {
+      argCount('randrange', args, 1, 2, ctx);
+      const [a, b] = args.length === 1 ? [0, intArg('randrange', args[0], ctx)] : [intArg('randrange', args[0], ctx), intArg('randrange', args[1], ctx)];
+      if (a >= b) throw fail(ctx, 'randrange: пустой диапазон');
+      return a + Math.floor(rnd(ctx) * (b - a));
+    }),
+    uniform: F('uniform', (args, ctx) => { argCount('uniform', args, 2, 2, ctx); const a = num('uniform', args[0], ctx), b = num('uniform', args[1], ctx); return new PyFloat(a + rnd(ctx) * (b - a)); }),
+    choice: F('choice', (args, ctx) => {
+      argCount('choice', args, 1, 1, ctx);
+      const a = Array.from(seqOf(args[0], ctx));
+      if (!a.length) throw fail(ctx, 'choice: последовательность пустая');
+      return a[Math.floor(rnd(ctx) * a.length)];
+    }),
+    shuffle: F('shuffle', (args, ctx) => {
+      argCount('shuffle', args, 1, 1, ctx);
+      const a = args[0];
+      if (!Array.isArray(a)) throw fail(ctx, 'shuffle перемешивает только список');
+      for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd(ctx) * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+      return null;
+    })
+  };
+  const MODULES = { math: new PyModule('math', MATH), random: new PyModule('random', RANDOM) };
+  function getModule(name, ctx) {
+    if (!MODULES[name]) throw fail(ctx, 'модуль ' + name + ' в тренажёре недоступен — есть math и random');
+    return MODULES[name];
+  }
+  function moduleAttr(mod, name, ctx) {
+    if (!(name in mod.attrs)) throw fail(ctx, 'в модуле ' + mod.name + ' нет ' + name);
+    return mod.attrs[name];
+  }
+  // вызов функции модуля на верхнем уровне строки — как обычной функции
+  function prepModule(e, ctx) {
+    if (e.fn.obj.k !== 'name') return false;
+    try { return lookup(e.fn.obj.v, ctx, false) instanceof PyModule; } catch (err) { return false; }
+  }
 
   // ---------------------------------------------------------------- публичный API
   function steps(code, opts) {

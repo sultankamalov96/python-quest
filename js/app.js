@@ -125,6 +125,11 @@ const App = (function () {
     [/^\/tests\/(\w+)$/, m => Exam.run(view(), m[1])],
     [/^\/tests\/(\w+)\/all$/, m => Exam.all(view(), m[1])],
     [/^\/tests\/(\w+)\/print$/, m => Exam.printVariant(view(), m[1])],
+    [/^\/course$/, () => Course.index(view())],
+    [/^\/course\/(\d+)$/, m => Course.grade(view(), +m[1])],
+    [/^\/course\/(\d+)\/(\d+)$/, m => Course.page(view(), +m[1], +m[2])],
+    [/^\/course\/(\d+)\/(\d+)\/game$/, m => Course.game(view(), +m[1], +m[2])],
+    [/^\/course\/(\d+)\/(\d+)\/print$/, m => Course.printCard(view(), +m[1], +m[2])],
     [/^\/achievements$/, renderAchievements],
     [/^\/teacher$/, () => Teacher.render(view())],
     [/^\/results$/, () => Results.page(view())],
@@ -190,6 +195,7 @@ const App = (function () {
       ['puzzles', '🧩', t('nav.puzzles')],
       ['games', '🎮', t('nav.games')],
       ['tests', '📝', t('nav.tests')],
+      ['course', '📚', t('nav.course')],
       ['quest', '🗝️', t('nav.quest')],
       ['achievements', '🏆', t('nav.achievements')]
     ];
@@ -296,6 +302,7 @@ const App = (function () {
         card('#/puzzles', 'c-puzzles', '🧩', t('home.puzzles'), t('home.puzzles.desc'), t('home.solved', { n: solved, total: TASKS.length })),
         card('#/games', 'c-games', '🎮', t('home.games'), t('home.games.desc'), t('home.games.count', { n: Games.ORDER.length })),
         card('#/tests', 'c-tests', '📝', t('home.tests'), t('home.tests.desc'), t('home.tests.meta', { n: Exam.passedCount(), total: Object.keys(EXAMS).length })),
+        card('#/course', 'c-course', '📚', t('home.course'), t('home.course.desc'), t('home.course.meta', { n: Course.readyCount(), total: Course.totalCount() })),
         card('#/quest', 'c-quest', '🗝️', t('home.quest'), t('home.quest.desc'), t('home.quest.letters', { n: letters, total: word.length })),
         card('#/achievements', 'c-ach', '🏆', t('home.achievements'), t('home.achievements.desc'),
           t('home.badges', { n: Object.keys(s.ach).length, total: Progress.ACHIEVEMENTS.length }))

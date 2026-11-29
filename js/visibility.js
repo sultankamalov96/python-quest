@@ -5,8 +5,8 @@
 const Vis = (function () {
   'use strict';
   const KEY = 'pyquest.vis';
-  const SECTIONS = ['puzzles', 'games', 'tests', 'quest', 'achievements'];
-  const SECTION_ICON = { puzzles: '🧩', games: '🎮', tests: '📝', quest: '🗝️', achievements: '🏆' };
+  const SECTIONS = ['puzzles', 'games', 'tests', 'course', 'quest', 'achievements'];
+  const SECTION_ICON = { puzzles: '🧩', games: '🎮', tests: '📝', course: '📚', quest: '🗝️', achievements: '🏆' };
 
   function state() {
     try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && Array.isArray(s.hidden)) return s; } catch (e) { /* ниже — по умолчанию */ }

@@ -26,29 +26,32 @@
 <div id="total" class="summary"></div>
 <div id="out"></div>
 
-<script src="data/config.js?v=20261127c"></script>
-<script src="js/i18n.js?v=20261127c"></script>
-<script src="data/tasks.js?v=20261127c"></script>
-<script src="data/levels.js?v=20261127c"></script>
-<script src="data/quiz.js?v=20261127c"></script>
-<script src="data/exams.js?v=20261127c"></script>
-<script src="data/exams_dart.js?v=20261127c"></script>
-<script src="js/engine.js?v=20261127c"></script>
-<script src="js/pictures.js?v=20261127c"></script>
-<script src="js/flowchart.js?v=20261127c"></script>
-<script src="js/games/robot.js?v=20261127c"></script>
-<script src="js/games/mouse.js?v=20261127c"></script>
-<script src="js/games/keyboard.js?v=20261127c"></script>
-<script src="js/games/hotkeys.js?v=20261127c"></script>
-<script src="js/games/truefalse.js?v=20261127c"></script>
-<script src="js/games/count.js?v=20261127c"></script>
-<script src="js/games/turtle.js?v=20261127c"></script>
-<script src="js/games/tracer.js?v=20261127c"></script>
-<script src="js/games/memory.js?v=20261127c"></script>
-<script src="js/games/quiz.js?v=20261127c"></script>
-<script src="js/games/duel.js?v=20261127c"></script>
-<script src="js/games/minesweeper.js?v=20261127c"></script>
-<script src="js/games/bazaar.js?v=20261127c"></script>
+<script src="data/config.js?v=20261129a"></script>
+<script src="js/i18n.js?v=20261129a"></script>
+<script src="data/tasks.js?v=20261129a"></script>
+<script src="data/levels.js?v=20261129a"></script>
+<script src="data/quiz.js?v=20261129a"></script>
+<script src="data/exams.js?v=20261129a"></script>
+<script src="data/exams_dart.js?v=20261129a"></script>
+<script src="data/course.js?v=20261129a"></script>
+<script src="data/lessons.js?v=20261129a"></script>
+<script src="js/course.js?v=20261129a"></script>
+<script src="js/engine.js?v=20261129a"></script>
+<script src="js/pictures.js?v=20261129a"></script>
+<script src="js/flowchart.js?v=20261129a"></script>
+<script src="js/games/robot.js?v=20261129a"></script>
+<script src="js/games/mouse.js?v=20261129a"></script>
+<script src="js/games/keyboard.js?v=20261129a"></script>
+<script src="js/games/hotkeys.js?v=20261129a"></script>
+<script src="js/games/truefalse.js?v=20261129a"></script>
+<script src="js/games/count.js?v=20261129a"></script>
+<script src="js/games/turtle.js?v=20261129a"></script>
+<script src="js/games/tracer.js?v=20261129a"></script>
+<script src="js/games/memory.js?v=20261129a"></script>
+<script src="js/games/quiz.js?v=20261129a"></script>
+<script src="js/games/duel.js?v=20261129a"></script>
+<script src="js/games/minesweeper.js?v=20261129a"></script>
+<script src="js/games/bazaar.js?v=20261129a"></script>
 <script>
 // ------------------------------------------------------------------ тесты интерпретатора
 // out — ожидаемый вывод (точно), err — подстрока ожидаемой ошибки
@@ -184,6 +187,19 @@ const ENGINE_TESTS = [
   { name: 'генератор с парами', code: 'print([a * b for a, b in [(2, 3), (4, 5)]])', out: '[6, 20]\n' },
   { name: 'for x, y: не хватает значений', code: 'for x, y in [(1, 2, 3)]:\n    print(x)', err: 'количество переменных' },
   { name: 'огромный генератор упирается в лимит', code: 'a = [i for i in range(10 ** 6)]', err: 'шагов' },
+  // --- модули math и random, map/zip/enumerate, распаковка *
+  { name: 'import math', code: 'import math\nprint(math.sqrt(16), math.pi > 3, math.ceil(2.1), math.floor(-2.1))', out: '4.0 True 3 -3\n' },
+  { name: 'from math import', code: 'from math import sqrt, pi\nprint(sqrt(25), round(pi, 2))', out: '5.0 3.14\n' },
+  { name: 'import math as m', code: 'import math as m\nprint(m.hypot(3, 4), m.factorial(5), m.gcd(12, 18))', out: '5.0 120 6\n' },
+  { name: 'без import — ошибка', code: 'print(sqrt(4))', err: 'sqrt' },
+  { name: 'random.seed повторяет числа', code: 'import random\nrandom.seed(1)\na = random.randint(1, 100)\nrandom.seed(1)\nprint(a == random.randint(1, 100))', out: 'True\n' },
+  { name: 'random.choice из списка', code: 'import random\nx = random.choice([7, 7, 7])\nprint(x)', out: '7\n' },
+  { name: 'map и split', code: 'a = list(map(int, input().split()))\nprint(sum(a))', inputs: ['1 2 3'], out: '6\n' },
+  { name: 'print(*a)', code: 'a = [1, 2, 3]\nprint(*a)\nprint(*a, sep=", ")', out: '1 2 3\n1, 2, 3\n' },
+  { name: 'enumerate и zip', code: 'for i, x in enumerate(["a", "b"]):\n    print(i, x)\nprint(list(zip([1, 2], [3, 4])))', out: '0 a\n1 b\n[(1, 3), (2, 4)]\n' },
+  { name: 'divmod и isinstance', code: 'print(divmod(17, 5), isinstance(2.5, float), type(3) == int)', out: '(3, 2) True True\n' },
+  { name: 'условное выражение', code: 'x = 5\nprint("да" if x > 3 else "нет")', out: 'да\n' },
+  { name: 'list.copy не связывает списки', code: 'a = [1, 2]\nb = a.copy()\nb.append(3)\nprint(a, b)', out: '[1, 2] [1, 2, 3]\n' },
 ];
 
 // --- тесты API: подключаемые функции, пошаговый режим, evalExpr
@@ -286,7 +302,7 @@ function runEngineTests() {
 }
 
 // Проверки задач и уровней: каждая функция получает section(title) и добавляет результаты
-const DATA_CHECKS = [checkTasks, checkRobot, checkMouse, checkKeyboard, checkHotkeys, checkTrueFalse, checkCount, checkTurtle, checkTracer, checkMemory, checkQuiz, checkDuel, checkMines, checkBazaar, checkExams];
+const DATA_CHECKS = [checkTasks, checkRobot, checkMouse, checkKeyboard, checkHotkeys, checkTrueFalse, checkCount, checkTurtle, checkTracer, checkMemory, checkQuiz, checkDuel, checkMines, checkBazaar, checkExams, checkCourse];
 
 function checkTrueFalse(section) {
   const s = section('Истина или Ложь: генератор условий');
@@ -800,6 +816,54 @@ function checkTasks(section) {
     const tt = TASKS.filter(x => x.topic === n);
     const types = new Set(tt.map(x => x.type)), levels = new Set(tt.map(x => x.level));
     cov.items.push({ name: 'Тема ' + n + ': задач ' + tt.length + ', типов ' + types.size + ', уровней ' + levels.size, ok: types.size >= 4 && levels.size === 3 });
+  }
+}
+
+// уроки 7–11 классов: план (data/course.js) и материалы (data/lessons.js)
+function checkCourse(section) {
+  const plan = section('Уроки: календарный план');
+  const want = { 7: 68, 8: 68, 9: 68, 10: 34, 11: 34 };
+  Course.GRADES.forEach(g => {
+    const ls = COURSE[g].lessons;
+    plan.items.push({ name: g + ' класс: ' + ls.length + ' уроков, номера и даты по порядку', ok: ls.length === want[g] &&
+      ls.every((r, i) => r[0] === i + 1 && /^\d\d\.\d\d\.20(26|27)$/.test(r[5]) && r[3] && r[4] && (!i || Course.lesson(g, i).d <= Course.lesson(g, i + 1).d)) });
+  });
+  const s = section('Уроки: материалы (' + Object.keys(LESSONS).length + ')');
+  const out = r => Course.normOut(r.output).replace(/\s+/g, ' ').trim().toLowerCase();
+  const norm = a => String(a).replace(/\s+/g, ' ').trim().toLowerCase();
+  for (const key of Object.keys(LESSONS)) {
+    const [g, n] = key.split('-').map(Number), L = Course.lesson(g, n), errs = [];
+    if (!L) { s.items.push({ name: key, ok: false, detail: 'нет такого урока в плане' }); continue; }
+    const vars = Course.variants(L);
+    if (L.m.control) {
+      if (vars.length !== 2 || vars.some(v => v.length < 5)) errs.push('контрольная: нужно 2 варианта по 5+ заданий, есть ' + vars.map(v => v.length).join(' и '));
+      L.m.control.from.forEach(k => { if (!LESSONS[g + '-' + k]) errs.push('контрольная ссылается на урок без материалов: ' + k); });
+    } else if ((L.m.tasks || []).length < 5) errs.push('заданий меньше 5');
+    const all = (L.m.tasks || []).concat(L.m.quiz || []);
+    all.forEach((tk, i) => {
+      const at = '№' + (i + 1) + ' (' + tk.type + '): ';
+      if (!tk.q) errs.push(at + 'нет вопроса');
+      if (tk.type === 'choice' && (tk.options.length < 3 || new Set(tk.options).size !== tk.options.length)) errs.push(at + 'варианты повторяются или их мало');
+      if (tk.type === 'match' && new Set(tk.pairs.map(p => p[1])).size !== tk.pairs.length) errs.push(at + 'правые части пар повторяются');
+      if (tk.type === 'order' && new Set(tk.lines).size !== tk.lines.length) errs.push(at + 'строки повторяются');
+      if (tk.type === 'input' && tk.run) {
+        const r = Py.run(tk.code, { inputs: tk.inputs || [] });
+        const want = norm([].concat(tk.answer)[0]);
+        if (!r.ok) errs.push(at + 'ошибка: ' + r.error);
+        else if (out(r) !== want) errs.push(at + 'программа выводит «' + out(r) + '», а ответ «' + want + '»');
+        else if (!Course.checkInput(tk, [].concat(tk.answer)[0])) errs.push(at + 'ответ не принимается проверкой');
+      }
+      if (tk.type === 'code') {
+        if (!tk.solution || tk.tests.length < 2) errs.push(at + 'нужны решение и 2+ примера');
+        else {
+          const r = Course.checkCode(tk, tk.solution);
+          if (!r.ok) errs.push(at + 'решение не проходит: ' + r.msg + (r.got !== undefined ? ' (получилось ' + JSON.stringify(r.got) + ')' : ''));
+          if (tk.starter && Course.checkCode(tk, tk.starter).ok) errs.push(at + 'заготовка уже проходит проверку');
+        }
+      }
+      if ((tk.type === 'html' || tk.type === 'js') && (!tk.solution || !tk.starter || !(tk.checks || tk.tests || []).length)) errs.push(at + 'нужны заготовка, решение и проверки');
+    });
+    s.items.push({ name: key + ' — ' + L.topic, ok: !errs.length, detail: errs.join('\n') });
   }
 }
 
