@@ -1545,6 +1545,7 @@ button.kb-creature.found { outline: 3px solid #fff; border-radius: 50%; }
 }
 .co-hw { background: var(--warn-bg); }
 .co-intro { line-height: 1.6; }
+.co-intro code { overflow-wrap: anywhere; }
 .co-bar { align-items: center; gap: 10px; margin-bottom: 6px; }
 .co-bar h2 { margin: 0 8px 0 0; }
 .co-counter { font-weight: 700; color: var(--muted); }
@@ -1558,7 +1559,8 @@ button.kb-creature.found { outline: 3px solid #fff; border-radius: 50%; }
 .co-src, .co-out { font: var(--code-size)/1.5 var(--mono); background: var(--code-bg); color: var(--code-fg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; white-space: pre-wrap; overflow-x: auto; margin: 8px 0; }
 .co-out:empty { display: none; }
 .co-out.bad { color: var(--bad); }
-.co-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.co-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 8px; }
+.co-opts .btn { overflow-wrap: anywhere; min-width: 0; }
 .co-opt { justify-content: flex-start; text-align: left; white-space: normal; height: auto; min-height: 44px; }
 .co-opt.right, .co-game-opt.right { background: var(--ok-bg); border-color: var(--ok); }
 .co-opt.wrong, .co-game-opt.wrong { background: var(--bad-bg); border-color: var(--bad); }
@@ -1572,15 +1574,16 @@ button.kb-creature.found { outline: 3px solid #fff; border-radius: 50%; }
 .co-order { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
 .co-order-pool, .co-order-ans { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 2px dashed var(--line); border-radius: 10px; min-height: 60px; }
 .co-order-ans { border-style: solid; }
-.co-line { font: 14px/1.4 var(--mono); white-space: pre; text-align: left; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--code-bg); color: var(--code-fg); cursor: pointer; overflow-x: auto; }
+.co-order > div { min-width: 0; }
+.co-line { font: 14px/1.4 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--code-bg); color: var(--code-fg); cursor: pointer; overflow-x: auto; max-width: 100%; }
 .co-line.in { border-color: var(--primary); }
 @media (max-width: 640px) { .co-order { grid-template-columns: 1fr; } }
 .co-match { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
 .co-match label { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 1.4fr); gap: 10px; align-items: center; }
 @media (max-width: 560px) { .co-match label { grid-template-columns: 1fr; gap: 4px; } }
 .co-examples { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-.co-ex { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
-.co-ex pre { margin: 0; font: 13px/1.4 var(--mono); background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.co-ex { display: flex; flex-direction: column; gap: 4px; font-size: 13px; min-width: 0; max-width: 100%; }
+.co-ex pre { margin: 0; font: 13px/1.4 var(--mono); background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; overflow-x: auto; }
 .co-editor { margin-bottom: 8px; }
 .co-label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
 .co-inputs { font-family: var(--mono); max-width: 420px; }
@@ -1648,7 +1651,7 @@ button.kb-creature.found { outline: 3px solid #fff; border-radius: 50%; }
 .co-mis.good > b { color: var(--ok); }
 .co-mis-why { margin: 8px 0 0; line-height: 1.5; }
 .co-review { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
-.co-review .chip { text-decoration: none; color: inherit; }
+.co-review .chip { text-decoration: none; color: inherit; white-space: normal; max-width: 100%; }
 .co-lv-head { margin: 10px 0 0; font-size: 18px; }
 .co-task.lv1 { border-left-color: #22c55e55; }
 .co-task.lv2 { border-left-color: #eab30866; }

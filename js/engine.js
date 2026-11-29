@@ -226,7 +226,7 @@
     'class', 'try', 'except', 'finally', 'raise', 'lambda', 'with', 'del', 'assert']);
   const UNSUPPORTED = new Set(['nonlocal', 'yield', 'async', 'await']);
   const OPS3 = ['//=', '**='];
-  const OPS2 = ['**', '//', '==', '!=', '<=', '>=', '+=', '-=', '*=', '/=', '%='];
+  const OPS2 = ['**', '//', '<<', '>>', '==', '!=', '<=', '>=', '+=', '-=', '*=', '/=', '%='];
   const OPS1 = '+-*/%<>=()[]{},:.;|&^@';
   const NAME_RE = /^[\p{L}_][\p{L}\p{N}_]*/u;
   const NUM_RE = /^(\d+\.\d*|\.\d+|\d+)([eE][+-]?\d+)?/;
@@ -266,6 +266,14 @@
         if (c === '#') break;
         const rest = s.slice(i);
 
+        // 0b101, 0o17, 0x1F — числа в других системах счисления
+        const based = /^0([bB][01]+|[oO][0-7]+|[xX][0-9a-fA-F]+)/.exec(rest);
+        if (based && !NAME_RE.test(rest.slice(based[0].length))) {
+          const base = { b: 2, o: 8, x: 16 }[based[1][0].toLowerCase()];
+          toks.push({ t: 'num', v: parseInt(based[1].slice(1), base), f: false, line });
+          i += based[0].length;
+          continue;
+        }
         let m = NUM_RE.exec(rest);
         if (m && /[\d.]/.test(c)) {
           if (NAME_RE.test(rest.slice(m[0].length))) {
@@ -781,8 +789,14 @@
       return a;
     }
     bitAnd() {
+      let a = this.shift();
+      while (this.isOp('&')) { this.next(); a = { k: 'bin', op: '&', a, b: this.shift(), line: a.line }; }
+      return a;
+    }
+    // сдвиги битов: x << 1 (умножить на 2), x >> 1 (разделить на 2)
+    shift() {
       let a = this.arith();
-      while (this.isOp('&')) { this.next(); a = { k: 'bin', op: '&', a, b: this.arith(), line: a.line }; }
+      while (this.isOp('<<') || this.isOp('>>')) { const op = this.next().v; a = { k: 'bin', op, a, b: this.arith(), line: a.line }; }
       return a;
     }
 
@@ -1147,6 +1161,10 @@
       if (op === '-') a.m.forEach((v, k) => { if (!inB(k)) r.m.set(k, v); });
       if (op === '^') { a.m.forEach((v, k) => { if (!inB(k)) r.m.set(k, v); }); b.m.forEach((v, k) => { if (!inA(k)) r.m.set(k, v); }); }
       return r;
+    }
+    if (op === '<<' || op === '>>') {
+      if (!isIntLike(a) || !isIntLike(b) || +b < 0) throw fail(ctx, 'сдвиг ' + op + ' работает с целыми числами (сдвиг не отрицательный)');
+      return op === '<<' ? +a * 2 ** +b : Math.floor(+a / 2 ** +b);
     }
     if ('|&^'.includes(op)) {
       if (!isIntLike(a) || !isIntLike(b)) throw fail(ctx, 'операция ' + op + ' работает с целыми числами и множествами, а не с ' + ta + ' и ' + tb);
@@ -2279,6 +2297,8 @@
       argCount('divmod', args, 2, 2, ctx);
       return new PyTuple([binop('//', args[0], args[1], ctx), binop('%', args[0], args[1], ctx)]);
     }),
+    repr: B('repr', (args, kw, ctx) => { noKw('repr', kw, ctx); argCount('repr', args, 1, 1, ctx); return repr(args[0], ctx); }),
+    format: B('format', (args, kw, ctx) => { noKw('format', kw, ctx); argCount('format', args, 1, 2, ctx); return formatSpec(args[0], args.length > 1 ? str(args[1]) : '', ctx); }),
     tuple: B('tuple', (args, kw, ctx) => { noKw('tuple', kw, ctx); argCount('tuple', args, 0, 1, ctx); return new PyTuple(args.length ? Array.from(seqOf(args[0], ctx)) : []); }),
     dict: B('dict', (args, kw, ctx) => {
       argCount('dict', args, 0, 1, ctx);

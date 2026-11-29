@@ -7,7 +7,7 @@ const SQL = (function () {
   'use strict';
   class SqlError extends Error {}
   const err = m => new SqlError(m);
-  const KW = new Set(['SELECT', 'FROM', 'WHERE', 'AND', 'OR', 'NOT', 'ORDER', 'BY', 'ASC', 'DESC', 'LIMIT', 'INSERT', 'INTO', 'VALUES', 'UPDATE', 'SET', 'DELETE',
+  const KW = new Set(['JOIN', 'INNER', 'LEFT', 'ON', 'SELECT', 'FROM', 'WHERE', 'AND', 'OR', 'NOT', 'ORDER', 'BY', 'ASC', 'DESC', 'LIMIT', 'INSERT', 'INTO', 'VALUES', 'UPDATE', 'SET', 'DELETE',
     'CREATE', 'TABLE', 'LIKE', 'BETWEEN', 'IN', 'IS', 'NULL', 'AS', 'DISTINCT', 'GROUP', 'COUNT', 'SUM', 'AVG', 'MIN', 'MAX', 'TRUE', 'FALSE']);
 
   function tokenize(q) {
@@ -25,7 +25,7 @@ const SQL = (function () {
       }
       const num = /^\d+(\.\d+)?/.exec(q.slice(i));
       if (num) { out.push({ t: 'num', v: +num[0] }); i += num[0].length; continue; }
-      const id = /^[\p{L}_][\p{L}\p{N}_]*/u.exec(q.slice(i));
+      const id = /^[\p{L}_][\p{L}\p{N}_]*(\.[\p{L}_][\p{L}\p{N}_]*)?/u.exec(q.slice(i));
       if (id) {
         const up = id[0].toUpperCase();
         out.push(KW.has(up) ? { t: 'kw', v: up } : { t: 'id', v: id[0] });
@@ -108,6 +108,16 @@ const SQL = (function () {
       } while (isOp(','));
       kw('FROM', 'после списка столбцов нужно FROM таблица');
       const table = ident('таблицы после FROM');
+      // JOIN другая ON условие (можно несколько)
+      const joins = [];
+      while (isKw('JOIN') || isKw('INNER') || isKw('LEFT')) {
+        let left = false;
+        if (isKw('LEFT')) { next(); left = true; } else if (isKw('INNER')) next();
+        kw('JOIN', 'нужно JOIN таблица ON условие');
+        const t2 = ident('таблицы после JOIN');
+        kw('ON', 'после JOIN таблица нужно ON условие связи');
+        joins.push({ table: t2, on: expr(), left });
+      }
       let where = null, group = null, order = [], limit = null;
       if (isKw('WHERE')) { next(); where = expr(); }
       if (isKw('GROUP')) { next(); kw('BY', 'GROUP BY'); group = ident('столбца после GROUP BY'); }
@@ -122,7 +132,7 @@ const SQL = (function () {
         } while (isOp(','));
       }
       if (isKw('LIMIT')) { next(); const n = next(); if (n.t !== 'num') throw err('после LIMIT пишут число'); limit = n.v; }
-      return { k: 'select', distinct, cols, table, where, group, order, limit };
+      return { k: 'select', distinct, cols, table, joins, where, group, order, limit };
     }
 
     let stmt;
@@ -190,8 +200,15 @@ const SQL = (function () {
     return db[k];
   };
   const colIdx = (t, name) => {
-    const i = t.cols.findIndex(c => c.toLowerCase() === name.toLowerCase());
-    if (i < 0) throw err('нет столбца ' + name + ' — есть: ' + t.cols.join(', '));
+    const low = name.toLowerCase();
+    let i = t.cols.findIndex(c => c.toLowerCase() === low);
+    // после JOIN столбцы называются «таблица.столбец»; без префикса — если имя однозначно
+    if (i < 0 && t.qual) {
+      const hits = t.qual.map((q, k) => (q.toLowerCase() === low || q.toLowerCase().endsWith('.' + low) ? k : -1)).filter(k => k >= 0);
+      if (hits.length > 1) throw err('столбец ' + name + ' есть в нескольких таблицах — укажи таблицу: ' + t.qual.filter(q => q.toLowerCase().endsWith('.' + low)).join(' или '));
+      if (hits.length === 1) i = hits[0];
+    }
+    if (i < 0) throw err('нет столбца ' + name + ' — есть: ' + (t.qual || t.cols).join(', '));
     return i;
   };
   const likeRe = pat => new RegExp('^' + String(pat).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$', 'i');
@@ -275,23 +292,40 @@ const SQL = (function () {
       t.rows = t.rows.filter(row => s.where && !ev(s.where, t, row));
       return { changed: before - t.rows.length };
     }
-    // SELECT
-    let rows = t.rows.filter(row => !s.where || ev(s.where, t, row));
+    // SELECT (с JOIN — сначала склеиваем таблицы)
+    let src = t;
+    if (s.joins && s.joins.length) {
+      const name1 = Object.keys(db).find(x => x.toLowerCase() === s.table.toLowerCase());
+      src = { cols: t.cols.map(c => name1 + '.' + c), rows: t.rows.map(r => r.slice()) };
+      src.qual = src.cols;
+      s.joins.forEach(j => {
+        const t2 = tableOf(db, j.table), name2 = Object.keys(db).find(x => x.toLowerCase() === j.table.toLowerCase());
+        const cols = src.cols.concat(t2.cols.map(c => name2 + '.' + c));
+        const joined = { cols, qual: cols, rows: [] };
+        src.rows.forEach(r1 => {
+          let any = false;
+          t2.rows.forEach(r2 => { const row = r1.concat(r2); if (ev(j.on, joined, row)) { joined.rows.push(row); any = true; } });
+          if (!any && j.left) joined.rows.push(r1.concat(t2.cols.map(() => null)));
+        });
+        src = joined;
+      });
+    }
+    let rows = src.rows.filter(row => !s.where || ev(s.where, src, row));
     const star = s.cols.length === 1 && s.cols[0].star;
     const agg = !star && s.cols.some(c => hasAgg(c.e));
     let out;
     if (s.group || agg) {
       const groups = new Map();
-      rows.forEach(r => { const k = s.group ? JSON.stringify(r[colIdx(t, s.group)]) : ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
+      rows.forEach(r => { const k = s.group ? JSON.stringify(r[colIdx(src, s.group)]) : ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
       if (!s.group && !groups.size) groups.set('', []);
       if (star) throw err('с GROUP BY пишут столбцы и функции, а не *');
-      out = Array.from(groups.values()).map(g => ({ row: g[0] || t.cols.map(() => null), vals: s.cols.map(c => ev(c.e, t, g[0] || t.cols.map(() => null), g)), g }));
-    } else out = rows.map(r => ({ row: r, vals: star ? r.slice() : s.cols.map(c => ev(c.e, t, r)) }));
+      out = Array.from(groups.values()).map(g => ({ row: g[0] || src.cols.map(() => null), vals: s.cols.map(c => ev(c.e, src, g[0] || src.cols.map(() => null), g)), g }));
+    } else out = rows.map(r => ({ row: r, vals: star ? r.slice() : s.cols.map(c => ev(c.e, src, r)) }));
     if (s.order.length) {
       out.sort((x, y) => {
         for (const o of s.order) {
           const named = !star && s.cols.findIndex(c => c.as && o.e.k === 'col' && c.as.toLowerCase() === o.e.name.toLowerCase());
-          const a = named >= 0 && named !== false ? x.vals[named] : ev(o.e, t, x.row, x.g), b = named >= 0 && named !== false ? y.vals[named] : ev(o.e, t, y.row, y.g);
+          const a = named >= 0 && named !== false ? x.vals[named] : ev(o.e, src, x.row, x.g), b = named >= 0 && named !== false ? y.vals[named] : ev(o.e, src, y.row, y.g);
           const c = cmpVals(a, b);
           if (c) return o.desc ? -c : c;
         }
@@ -301,7 +335,7 @@ const SQL = (function () {
     let vals = out.map(x => x.vals);
     if (s.distinct) { const seen = new Set(); vals = vals.filter(v => { const k = JSON.stringify(v); if (seen.has(k)) return false; seen.add(k); return true; }); }
     if (s.limit !== null) vals = vals.slice(0, s.limit);
-    return { cols: star ? t.cols.slice() : s.cols.map(c => c.as || label(c.e)), rows: vals, ordered: s.order.length > 0 };
+    return { cols: star ? src.cols.slice() : s.cols.map(c => c.as || label(c.e)), rows: vals, ordered: s.order.length > 0 };
   }
 
   const clone = db => JSON.parse(JSON.stringify(db));

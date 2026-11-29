@@ -116,6 +116,17 @@ const Course = (function () {
         const w = c.width || 900;
         if (!frames[w]) frames[w] = await renderFrame(code, w);
         const doc = frames[w].contentDocument;
+        // действия «как пользователь»: ['fill', '#a', '5'], ['click', '#btn']
+        for (const [act, sel, val] of c.do || []) {
+          const target = doc.querySelector(sel);
+          if (!target) return { ok: false, msg: t_('co.htmlNoEl', { s: sel }) };
+          try {
+            if (act === 'fill') { target.value = val; target.dispatchEvent(new frames[w].contentWindow.Event('input', { bubbles: true })); target.dispatchEvent(new frames[w].contentWindow.Event('change', { bubbles: true })); }
+            else if (act === 'click') target.click();
+            else if (act === 'submit') target.dispatchEvent(new frames[w].contentWindow.Event('submit', { bubbles: true, cancelable: true }));
+          } catch (e) { return { ok: false, msg: t_('co.err', { e: e.message }) }; }
+          await new Promise(r => setTimeout(r, 20));
+        }
         const el = doc.querySelector(c.sel);
         if (!el) return { ok: false, msg: c.msg || t_('co.htmlNoEl', { s: c.sel }) };
         for (const [prop, want] of Object.entries(c.css || {})) {
@@ -366,7 +377,7 @@ const Course = (function () {
       'document.addEventListener("submit",e=>{e.preventDefault();const f=e.target;const q=new URLSearchParams(new FormData(f)).toString();parent.postMessage({flask:(f.getAttribute("action")||location.pathname||"/")+"?"+q},"*")});<\/script>';
     function open(url) {
       try { addr.value = decodeURIComponent(url.replace(/\+/g, ' ')); } catch (e) { addr.value = url; }
-      const res = Py.flaskRequest(ctx, encodeURI(addr.value) === url ? url : (() => { try { return decodeURIComponent(url) === addr.value ? url : url; } catch (e) { return url; } })());
+      const res = Py.flaskRequest(ctx, url);
       status.textContent = res.status === 200 ? '200 OK' : res.status + '';
       status.className = 'co-br-status' + (res.status === 200 ? '' : ' bad');
       frame.srcdoc = '<!doctype html><meta charset="utf-8"><style>body{font:15px system-ui;margin:12px;color:#111;background:#fff}</style>' + (/<[a-z]/i.test(res.body) ? res.body : '<pre style="white-space:pre-wrap">' + res.body.replace(/</g, '&lt;') + '</pre>') + hook;
