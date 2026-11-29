@@ -26,33 +26,42 @@
 <div id="total" class="summary"></div>
 <div id="out"></div>
 
-<script src="data/config.js?v=20261129b"></script>
-<script src="js/i18n.js?v=20261129b"></script>
-<script src="data/tasks.js?v=20261129b"></script>
-<script src="data/levels.js?v=20261129b"></script>
-<script src="data/quiz.js?v=20261129b"></script>
-<script src="data/exams.js?v=20261129b"></script>
-<script src="data/exams_dart.js?v=20261129b"></script>
-<script src="data/course.js?v=20261129b"></script>
-<script src="data/lessons.js?v=20261129b"></script>
-<script src="data/explain.js?v=20261129b"></script>
-<script src="js/course.js?v=20261129b"></script>
-<script src="js/engine.js?v=20261129b"></script>
-<script src="js/pictures.js?v=20261129b"></script>
-<script src="js/flowchart.js?v=20261129b"></script>
-<script src="js/games/robot.js?v=20261129b"></script>
-<script src="js/games/mouse.js?v=20261129b"></script>
-<script src="js/games/keyboard.js?v=20261129b"></script>
-<script src="js/games/hotkeys.js?v=20261129b"></script>
-<script src="js/games/truefalse.js?v=20261129b"></script>
-<script src="js/games/count.js?v=20261129b"></script>
-<script src="js/games/turtle.js?v=20261129b"></script>
-<script src="js/games/tracer.js?v=20261129b"></script>
-<script src="js/games/memory.js?v=20261129b"></script>
-<script src="js/games/quiz.js?v=20261129b"></script>
-<script src="js/games/duel.js?v=20261129b"></script>
-<script src="js/games/minesweeper.js?v=20261129b"></script>
-<script src="js/games/bazaar.js?v=20261129b"></script>
+<script src="data/config.js?v=20261129c"></script>
+<script src="js/i18n.js?v=20261129c"></script>
+<script src="data/tasks.js?v=20261129c"></script>
+<script src="data/levels.js?v=20261129c"></script>
+<script src="data/levels_fun.js?v=20261129c"></script>
+<script src="data/quiz.js?v=20261129c"></script>
+<script src="data/exams.js?v=20261129c"></script>
+<script src="data/exams_dart.js?v=20261129c"></script>
+<script src="data/course.js?v=20261129c"></script>
+<script src="data/lessons.js?v=20261129c"></script>
+<script src="data/explain.js?v=20261129c"></script>
+<script src="js/course.js?v=20261129c"></script>
+<script src="js/engine.js?v=20261129c"></script>
+<script src="js/pictures.js?v=20261129c"></script>
+<script src="js/flowchart.js?v=20261129c"></script>
+<script src="js/games/robot.js?v=20261129c"></script>
+<script src="js/games/mouse.js?v=20261129c"></script>
+<script src="js/games/keyboard.js?v=20261129c"></script>
+<script src="js/games/hotkeys.js?v=20261129c"></script>
+<script src="js/games/truefalse.js?v=20261129c"></script>
+<script src="js/games/count.js?v=20261129c"></script>
+<script src="js/games/turtle.js?v=20261129c"></script>
+<script src="js/games/tracer.js?v=20261129c"></script>
+<script src="js/games/memory.js?v=20261129c"></script>
+<script src="js/games/quiz.js?v=20261129c"></script>
+<script src="js/games/duel.js?v=20261129c"></script>
+<script src="js/games/minesweeper.js?v=20261129c"></script>
+<script src="js/games/bazaar.js?v=20261129c"></script>
+<script src="js/games/bits.js?v=20261129c"></script>
+<script src="js/games/cipher.js?v=20261129c"></script>
+<script src="js/games/hanoi.js?v=20261129c"></script>
+<script src="js/games/typing.js?v=20261129c"></script>
+<script src="js/games/color.js?v=20261129c"></script>
+<script src="js/games/sorter.js?v=20261129c"></script>
+<script src="js/games/pattern.js?v=20261129c"></script>
+<script src="js/games/courier.js?v=20261129c"></script>
 <script>
 // ------------------------------------------------------------------ тесты интерпретатора
 // out — ожидаемый вывод (точно), err — подстрока ожидаемой ошибки
@@ -303,7 +312,7 @@ function runEngineTests() {
 }
 
 // Проверки задач и уровней: каждая функция получает section(title) и добавляет результаты
-const DATA_CHECKS = [checkTasks, checkRobot, checkMouse, checkKeyboard, checkHotkeys, checkTrueFalse, checkCount, checkTurtle, checkTracer, checkMemory, checkQuiz, checkDuel, checkMines, checkBazaar, checkExams, checkCourse];
+const DATA_CHECKS = [checkTasks, checkRobot, checkMouse, checkKeyboard, checkHotkeys, checkTrueFalse, checkCount, checkTurtle, checkTracer, checkMemory, checkQuiz, checkDuel, checkMines, checkBazaar, checkExams, checkCourse, checkFunGames];
 
 function checkTrueFalse(section) {
   const s = section('Истина или Ложь: генератор условий');
@@ -898,6 +907,73 @@ function checkCourse(section) {
     (x.hard || []).forEach(i => { if (!(L.tasks || [])[i]) errs.push('hard: нет задания №' + (+i + 1)); });
     ex.items.push({ name: key + ' — ' + Course.lesson(+key.split('-')[0], +key.split('-')[1]).topic, ok: !errs.length, detail: errs.join('\n') });
   }
+}
+
+// отдельные игры: уровни и математика головоломок
+function checkFunGames(section) {
+  const s = section('Отдельные игры: уровни и проверка головоломок');
+  const ids = ['bits', 'cipher', 'hanoi', 'typing', 'color', 'sorter', 'pattern', 'courier'];
+  ids.forEach(id => {
+    const L = LEVELS[id] || [];
+    const ok = L.length === 8 && L.every(l => l.title && l.hint && l.time && (l.maxErr !== undefined || id === 'hanoi' || id === 'sorter'));
+    s.items.push({ name: id + ': 8 уровней, у каждого название, подсказка, время', ok });
+    s.items.push({ name: id + ': есть название и описание', ok: (typeof Games === 'undefined' || (Games.ORDER.includes(id) && !!Games.ICONS[id])) && t('game.' + id) !== 'game.' + id && t('game.' + id + '.desc') !== 'game.' + id + '.desc' });
+  });
+  // двоичный сейф
+  let bitsOk = true;
+  for (let n = 0; n < 256; n++) if (BitsGame.fromBits(BitsGame.toBits(n, 8)) !== n) bitsOk = false;
+  s.items.push({ name: 'биты: число → код → число для 0…255', ok: bitsOk && BitsGame.toBits(13, 4).join('') === '1101' });
+  s.items.push({ name: 'биты: сейфов хватает и без повторов', ok: LEVELS.bits.every(l => { const a = BitsGame.targets(l.bits, l.count); return a.length === l.count && new Set(a).size === a.length && a.every(x => x > 0 && x < 2 ** l.bits); }) });
+  // шифр
+  const allW = CipherGame.SETS.words.concat(CipherGame.SETS.phrases);
+  s.items.push({ name: 'шифр: 33 буквы, сдвиг туда и обратно возвращает слово', ok: CipherGame.ABC.length === 33 && allW.every(w => [1, 3, 7, 32].every(k => CipherGame.shift(CipherGame.shift(w, k), -k) === w)) && CipherGame.shift('ЯА', 1) === 'АБ' });
+  s.items.push({ name: 'шифр: слова только из русских букв и пробелов, наборов хватает на уровни', ok: allW.every(w => /^[А-ЯЁ ]+$/.test(w)) && LEVELS.cipher.every(l => CipherGame.SETS[l.set].length >= l.count) });
+  // башня
+  let hnOk = true;
+  for (let n = 1; n <= 7; n++) [[0, 2], [0, 1], [2, 0], [1, 0]].forEach(([f, to]) => {
+    const pegs = [[], [], []]; for (let d = n; d >= 1; d--) pegs[f].push(d);
+    const moves = HanoiGame.solve(n, f, to);
+    moves.forEach(([a, b]) => { if (!HanoiGame.canMove(pegs, a, b)) hnOk = false; pegs[b].push(pegs[a].pop()); });
+    if (moves.length !== HanoiGame.minMoves(n) || pegs[to].length !== n) hnOk = false;
+  });
+  s.items.push({ name: 'башня: решение законное и ровно 2ⁿ − 1 ходов (n = 1…7)', ok: hnOk });
+  s.items.push({ name: 'башня: стержни уровня разные', ok: LEVELS.hanoi.every(l => l.from !== l.to && l.n >= 3) });
+  // быстрые пальцы
+  s.items.push({ name: 'быстрые пальцы: строк хватает на уровни, скорость считается', ok: LEVELS.typing.every(l => (TypingGame.SETS[l.set] || []).length >= l.count) && TypingGame.cpm(120, 60000) === 120 });
+  // цвет
+  let clOk = true;
+  [255, 85, 51].forEach(st => { for (let k = 0; k < 50; k++) { const c = ColorGame.randColor(st), d = ColorGame.distractors(c, st); if (d.length !== 3 || d.some(x => x.join() === c.join())) clOk = false; } });
+  s.items.push({ name: 'цвет: код #RRGGBB, три разных неверных варианта', ok: clOk && ColorGame.toHex([255, 136, 0]) === '#FF8800' && ColorGame.vals(85).join() === '0,85,170,255' });
+  // сортировщик: минимум ходов сверяем с поиском в ширину
+  const bfs = (a, kind) => {
+    const goal = a.slice().sort((x, y) => x - y).join(), seen = new Set([a.join()]);
+    let layer = [a], d = 0;
+    while (layer.length) {
+      if (layer.some(x => x.join() === goal)) return d;
+      const nx = [];
+      layer.forEach(x => { for (let i = 0; i < x.length; i++) for (let j = i + 1; j < x.length; j++) {
+        if (kind === 'adjacent' && j !== i + 1) continue;
+        const y = x.slice(); [y[i], y[j]] = [y[j], y[i]];
+        const k = y.join(); if (!seen.has(k)) { seen.add(k); nx.push(y); }
+      } });
+      layer = nx; d++;
+    }
+    return -1;
+  };
+  let soOk = true;
+  for (let k = 0; k < 40; k++) { const a = SorterGame.shuffled(5); ['adjacent', 'any'].forEach(kind => { if (SorterGame.minFor(a, kind) !== bfs(a, kind)) soOk = false; }); }
+  s.items.push({ name: 'сортировщик: минимум ходов совпадает с перебором (40 случайных рядов)', ok: soOk });
+  // закономерности
+  let ptOk = true, kinds = new Set();
+  LEVELS.pattern.forEach(l => l.kinds.forEach(k => { if (!PatternGen.RULES[k]) ptOk = false; }));
+  Object.keys(PatternGen.RULES).forEach(k => { for (let i = 0; i < 60; i++) { const q = PatternGen.make([k]); kinds.add(q.kind); if (!Number.isInteger(q.answer) || q.terms.length !== 5 || !q.terms.every(Number.isInteger) || new Set(q.terms).size < 3 || !q.rule) ptOk = false; } });
+  s.items.push({ name: 'закономерности: все правила дают целые ряды и ответ', ok: ptOk && kinds.size === Object.keys(PatternGen.RULES).length });
+  // курьер: карта связна, Дейкстра совпадает с перебором путей на малых картах
+  let crOk = true;
+  LEVELS.courier.forEach(l => { for (let k = 0; k < 10; k++) { const g = CourierGen.make(l.cols, l.rows, l.extra); if (!isFinite(CourierGen.dijkstra(g)) || g.edges.some(([a, b, w]) => w < 1 || w > 9)) crOk = false; } });
+  const brute = g => { const A = CourierGen.adj(g); let best = Infinity; const go = (v, used, d) => { if (d >= best) return; if (v === g.goal) { best = d; return; } A[v].forEach(([u, w]) => { if (!used.has(u)) { used.add(u); go(u, used, d + w); used.delete(u); } }); }; go(g.start, new Set([g.start]), 0); return best; };
+  for (let k = 0; k < 30; k++) { const g = CourierGen.make(3, 3, 0.7); if (CourierGen.dijkstra(g) !== brute(g)) crOk = false; }
+  s.items.push({ name: 'курьер: карты связны, Дейкстра = полный перебор путей', ok: crOk });
 }
 
 function render() {

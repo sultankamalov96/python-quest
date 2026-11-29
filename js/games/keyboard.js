@@ -59,7 +59,9 @@ const KbGame = (function () {
   const MAIN_KEYS = Object.keys(LABEL);
 
   // ---------------------------------------------------------------- оболочка уровня: задание, статус, ошибки, время, звёзды
-  function shell(host, ctx) {
+  // opts.touchOk — игра работает и пальцем (без предупреждения «нужна клавиатура»)
+  function shell(host, ctx, opts) {
+    opts = opts || {};
     const L = ctx.levelData;
     const task = h('div', { class: 'kb-task' });
     const status = h('div', { class: 'rb-status', 'aria-live': 'polite' });
@@ -69,7 +71,7 @@ const KbGame = (function () {
     host.append(h('div', { class: 'kb-layout' },
       h('div', { class: 'kb-head' },
         h('b', null, t('robot.19') + ctx.level + t('app.1') + ctx.levelCount + ': ' + L.title),
-        h('span', { class: 'kb-topic' }, t('kb.topic.' + L.topic))),
+        L.topic ? h('span', { class: 'kb-topic' }, t('kb.topic.' + L.topic)) : null),
       h('p', { class: 'rb-task', html: rich(L.hint) }),
       task, area, status, info, goalsEl,
       h('div', { class: 'row wrap' },
@@ -79,7 +81,7 @@ const KbGame = (function () {
         ctx.level < ctx.levelCount ? h('button', { class: 'btn small ghost', onclick: () => ctx.goLevel(ctx.level + 1) }, t('kb.nextLevel')) : null)));
 
     // на телефоне без клавиатуры и мыши большинство заданий не выполнить
-    if (window.matchMedia && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches) {
+    if (!opts.touchOk && window.matchMedia && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches) {
       area.before(h('p', { class: 'kb-warn' }, '⚠ ' + t('kb.needPc')));
     }
 

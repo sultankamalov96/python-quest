@@ -62,8 +62,8 @@ const Puzzles = {
 
 const Games = {
   list: {},
-  ORDER: ['robot', 'mouse', 'keyboard', 'hotkeys', 'turtle', 'truefalse', 'count', 'tracer', 'memory', 'quiz', 'duel', 'minesweeper', 'bazaar'],
-  ICONS: { robot: '🤖', mouse: '🐭', keyboard: '⌨️', hotkeys: '⚡', turtle: '🐢', truefalse: '⚖️', count: '🔢', tracer: '💻', memory: '🃏', quiz: '💰', duel: '⚔️', minesweeper: '💣', bazaar: '🛒' },
+  ORDER: ['robot', 'mouse', 'keyboard', 'hotkeys', 'turtle', 'truefalse', 'count', 'tracer', 'memory', 'quiz', 'duel', 'minesweeper', 'bazaar', 'bits', 'cipher', 'hanoi', 'typing', 'color', 'sorter', 'pattern', 'courier'],
+  ICONS: { robot: '🤖', mouse: '🐭', keyboard: '⌨️', hotkeys: '⚡', turtle: '🐢', truefalse: '⚖️', count: '🔢', tracer: '💻', memory: '🃏', quiz: '💰', duel: '⚔️', minesweeper: '💣', bazaar: '🛒', bits: '🔢', cipher: '🔐', hanoi: '🗼', typing: '⌨️', color: '🎨', sorter: '📶', pattern: '🧩', courier: '🗺️' },
   register(id, def) { this.list[id] = def; },
   get(id) { return this.list[id]; }
 };
